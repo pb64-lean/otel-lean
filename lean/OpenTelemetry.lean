@@ -1,10 +1,10 @@
-/-!
-# OpenTelemetry
+import OpenTelemetry.Attributes
+import OpenTelemetry.Logs
+import OpenTelemetry.SDK.Logs.Batch
 
-Public import facade for `otel-lean`.
+/-! # OpenTelemetry
 
-The initial package intentionally exposes only its development version while
-the context and telemetry APIs are designed.
+Public facade for the transport-independent API and bounded logs SDK kernel.
 -/
 
 namespace OpenTelemetry

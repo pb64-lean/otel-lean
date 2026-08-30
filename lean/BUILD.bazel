@@ -6,6 +6,11 @@ lean_library(
     name = "otel",
     srcs = ["OpenTelemetry.lean"],
     strip_module_prefix = "lean",
+    deps = [
+        "//lean/OpenTelemetry:attributes",
+        "//lean/OpenTelemetry:logs",
+        "//lean/OpenTelemetry/SDK/Logs:batch",
+    ],
 )
 
 lean_test(
