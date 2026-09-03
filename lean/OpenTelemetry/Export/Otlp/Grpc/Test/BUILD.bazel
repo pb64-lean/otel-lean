@@ -1,0 +1,35 @@
+load("@rules_lean//lean:defs.bzl", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_test(
+    name = "logs_test",
+    srcs = ["Logs.lean"],
+    size = "small",
+    strip_module_prefix = "lean",
+    deps = ["//lean/OpenTelemetry/Export/Otlp/Grpc:logs"],
+)
+
+lean_test(
+    name = "loopback_test",
+    srcs = ["Loopback.lean"],
+    size = "small",
+    data = [
+        "@rules_lean_grpc//:Test/Fixtures/Tls/server_cert.der",
+        "@rules_lean_grpc//:Test/Fixtures/Tls/server_cert.pem",
+        "@rules_lean_grpc//:Test/Fixtures/Tls/server_key.raw",
+    ],
+    deps = [
+        "//lean/OpenTelemetry/Export/Otlp/Grpc:logs",
+        "@rules_lean_grpc//:grpc_lean",
+    ],
+    # In-process TLS client+server: avoid Darwin socket sandboxing and worker
+    # pool starvation between concurrent same-process handshake tests.
+    tags = ["no-sandbox", "exclusive"],
+    strip_module_prefix = "lean",
+    target_compatible_with = select({
+        "//:linux": [],
+        "//:macos": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)

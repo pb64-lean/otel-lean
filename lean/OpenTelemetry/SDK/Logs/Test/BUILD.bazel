@@ -1,0 +1,11 @@
+load("@rules_lean//lean:defs.bzl", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_test(
+    name = "batch_processor_test",
+    srcs = ["BatchProcessor.lean"],
+    size = "small",
+    strip_module_prefix = "lean",
+    deps = ["//lean/OpenTelemetry/SDK/Logs:batch_processor"],
+)

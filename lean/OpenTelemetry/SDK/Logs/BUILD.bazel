@@ -1,4 +1,4 @@
-load("@rules_lean//lean:defs.bzl", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_assurance_test", "lean_library")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -7,4 +7,41 @@ lean_library(
     srcs = ["Batch.lean"],
     strip_module_prefix = "lean",
     deps = ["//lean/OpenTelemetry:logs"],
+)
+
+lean_assurance_test(
+    name = "batch_assurance",
+    policy_mode = "exact",
+    allowed_axioms = [
+        "propext",
+        "Classical.choice",
+        "Quot.sound",
+    ],
+    module_prefixes = ["OpenTelemetry"],
+    unaudited_module_prefixes = [],
+    principal_theorems = [],
+    principal_theorem_types = {},
+    expected_unsafe_constants = [],
+    # Mutual recursive equality for recursive AnyValue/key-value trees.
+    expected_partial_definitions = [
+        "OpenTelemetry.instBEqAttribute.beq_1",
+        "OpenTelemetry.instBEqAttribute.beq_2",
+        "OpenTelemetry.instBEqAttributeValue.beq_1",
+        "OpenTelemetry.instBEqAttributeValue.beq_2",
+    ],
+    expected_opaque_constants = [],
+    expected_implemented_by = {},
+    expected_extern_declarations = {},
+    expected_native_targets = [],
+    deps = [":batch"],
+)
+
+lean_library(
+    name = "batch_processor",
+    srcs = ["BatchProcessor.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":batch",
+        "//lean/OpenTelemetry/Internal:cancellation_token",
+    ],
 )

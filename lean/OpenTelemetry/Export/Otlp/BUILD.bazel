@@ -1,0 +1,13 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "logs",
+    srcs = ["Logs.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        "//lean/OpenTelemetry:logs",
+        "//proto:otlp_logs_service_lean",
+    ],
+)

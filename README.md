@@ -3,32 +3,66 @@
 OpenTelemetry APIs, SDK components, and OTLP exporters for Lean 4.
 
 The project is in pre-release development. Version `0.1.0` is a development
-coordinate, not a compatibility promise. The first implementation provides
-transport-independent resources, attributes, and logs plus a bounded batching
-kernel extracted from the production design in `lean-peira-core`.
+coordinate, not a compatibility promise. The first implementation provides a
+transport-independent logs API and batch processor, a proved bounded state
+machine, a complete OTLP logs codec, and an optional gRPC exporter. The design
+was extracted from the production implementation in `lean-peira-core`.
 
-## Intended architecture
+## Architecture
 
-The library will be developed in independently consumable layers:
+The library is split into independently consumable layers:
 
-- immutable context, resources, attributes, and W3C propagation;
-- a lightweight tracing and logging API;
-- SDK sampling, processing, bounded batching, and lifecycle management;
-- OTLP exporters, beginning with protobuf over gRPC; and
-- optional instrumentation for the pb64 Lean networking and database stack.
+- `OpenTelemetry.Attributes` defines resources, attributes, and every recursive
+  OTLP `AnyValue` case without a protobuf dependency;
+- `OpenTelemetry.Logs` defines log events, all 25 severity values,
+  instrumentation scopes, and a minimal failure-isolatable logger;
+- `OpenTelemetry.SDK.Logs.Batch` is the pure, proved batching and ownership
+  state machine;
+- `OpenTelemetry.SDK.Logs.BatchProcessor` owns clocks, scheduling, encoding,
+  retries, flushing, and shutdown behind injected effect boundaries;
+- `OpenTelemetry.Export.Otlp.Logs` validates and deterministically encodes OTLP
+  protobuf requests; and
+- `OpenTelemetry.Export.Otlp.Grpc.Logs` binds the processor to a dedicated
+  managed gRPC channel.
 
 API and context modules will not depend on SDK or exporter implementations.
 Exporters will remain optional so instrumentation libraries do not force a
 transport or runtime policy on applications.
 
-## Implemented logs kernel
+## Delivery contract
 
 `OpenTelemetry.SDK.Logs.Batch` is a pure state machine with bounded,
 non-blocking admission; recursion refusal for exporter diagnostics; one
 immutable in-flight request; retry classification and attempt limits; truthful
 partial-success accounting; force-flush cutoffs; and draining/closed lifecycle
-states. Encoding, clocks, scheduling, and network I/O are intentionally effect
-boundaries for an upcoming batch-processor and OTLP exporter layer.
+states. Its theorems are checked by an exact Bazel assurance target.
+
+The fixed initial policy accepts up to 2,048 pending records, exports batches
+of at most 512, and makes at most five attempts against one ten-second
+batch-wide deadline. Retry delays use 20% jitter around 1,000, 1,500, 2,250,
+and 3,375 milliseconds. A partial-success response settles the whole immutable
+request without replay. Transport ambiguity is therefore explicitly
+at-least-once and may produce duplicates.
+
+Admission accepts zero timestamps and empty optional fields. The OTLP boundary
+rejects empty or duplicate attribute keys (including recursive bodies),
+malformed or all-zero nonempty trace/span IDs, and nonzero reserved flag bits
+before performing network I/O.
+
+## Imports and Bazel targets
+
+The default `OpenTelemetry` import and `//:otel` target include the API and
+transport-neutral SDK only. Optional exporter layers are explicit:
+
+```lean
+import OpenTelemetry.Export.Otlp.Logs
+import OpenTelemetry.Export.Otlp.Grpc.Logs
+```
+
+```text
+//:otlp_logs
+//:otlp_grpc_logs
+```
 
 ## Build
 
@@ -45,8 +79,8 @@ Lake provides an editor project model and compatibility build:
 lake build otel_test
 ```
 
-The public Lean import is `OpenTelemetry`, and the public Bazel library label
-is `//:otel`.
+`lake build otel_test` intentionally exercises the transport-neutral facade;
+Bazel is required for protobuf generation and the optional gRPC exporter.
 
 ## License
 

@@ -1,10 +1,11 @@
 import OpenTelemetry.Attributes
 import OpenTelemetry.Logs
 import OpenTelemetry.SDK.Logs.Batch
+import OpenTelemetry.SDK.Logs.BatchProcessor
 
 /-! # OpenTelemetry
 
-Public facade for the transport-independent API and bounded logs SDK kernel.
+Public facade for the transport-independent API and bounded logs SDK.
 -/
 
 namespace OpenTelemetry

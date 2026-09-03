@@ -1,0 +1,262 @@
+import OpenTelemetry.Export.Otlp.Logs
+import OpenTelemetry.SDK.Logs.BatchProcessor
+import Grpc.ManagedChannel
+import Std.Async.Timer
+
+/-!
+# OTLP logs over gRPC
+
+This optional adapter binds the transport-neutral OpenTelemetry batch
+processor to one dedicated `Grpc.ManagedChannel`.  A `Client` never owns or
+closes its channel; `create` transfers the channel's exact close capability to
+the returned processor before its worker is started.
+
+Every retry sends the processor's immutable request bytes with the remaining
+portion of its one batch-wide deadline.  The local millisecond cancellation
+owner covers lazy channel initialization as well as the RPC.  Transport errors
+are projected onto the bounded batch model without retaining or rendering
+peer-controlled status descriptions.
+-/
+
+namespace OpenTelemetry.Export.Otlp.Grpc.Logs
+
+abbrev Error := _root_.Grpc.CallError
+abbrev RpcDeadline := _root_.Grpc.RpcDeadline
+abbrev Cancellation := _root_.Grpc.Cancellation
+abbrev ExportResult := OpenTelemetry.Export.Otlp.Logs.ExportResult
+abbrev ExportOutcome := OpenTelemetry.SDK.Logs.Batch.ExportOutcome
+abbrev StatusCode := OpenTelemetry.SDK.Logs.Batch.StatusCode
+abbrev Encoder := OpenTelemetry.SDK.Logs.BatchProcessor.Encoder
+abbrev Backend := OpenTelemetry.SDK.Logs.BatchProcessor.Backend
+abbrev Scheduler := OpenTelemetry.SDK.Logs.BatchProcessor.Scheduler
+abbrev Runtime := OpenTelemetry.SDK.Logs.BatchProcessor.Runtime
+abbrev OpenFailure := OpenTelemetry.SDK.Logs.BatchProcessor.OpenFailure
+
+/-- Total projection from gRPC status codes into the batch supervisor model. -/
+def statusCode : _root_.Grpc.Code → StatusCode
+  | .ok => .ok
+  | .cancelled => .cancelled
+  | .unknown => .unknown
+  | .invalidArgument => .invalidArgument
+  | .deadlineExceeded => .deadlineExceeded
+  | .notFound => .notFound
+  | .alreadyExists => .alreadyExists
+  | .permissionDenied => .permissionDenied
+  | .resourceExhausted => .resourceExhausted
+  | .failedPrecondition => .failedPrecondition
+  | .aborted => .aborted
+  | .outOfRange => .outOfRange
+  | .unimplemented => .unimplemented
+  | .internal => .internal
+  | .unavailable => .unavailable
+  | .dataLoss => .dataLoss
+  | .unauthenticated => .unauthenticated
+
+namespace Error
+
+/-- Peer status code without retaining or rendering its description. -/
+def statusCode? : Error → Option StatusCode
+  | .rpc status _ => some (Logs.statusCode status.code)
+  | _ => none
+
+/-!
+Locally acknowledged setup/call-action failures are `UNAVAILABLE`: OTLP log
+delivery is at-least-once, so replay after an ambiguous call may duplicate a
+record but does not violate an exactly-once mutation contract.  Cleanup and
+supervisor uncertainty remain terminal exceptions.
+-/
+def toOutcome : Error → ExportOutcome
+  | .rpc status _ => .status (Logs.statusCode status.code)
+  | .actionFailed
+  | .callActionFailed => .status .unavailable
+  | .localDeadlineExceeded
+  | .ownerCancelled => .overallDeadlineExpired
+  | _ => .exception
+
+end Error
+
+/-! ## Typed byte client -/
+
+/-- Trusted deterministic seam; production uses `Client.ofManagedChannel`. -/
+structure TrustedInvoker where
+  invoke :
+    _root_.Grpc.MethodName →
+      RpcDeadline →
+      Option Cancellation →
+      ByteArray →
+      IO (Except Error ExportResult)
+
+/-- A typed view which cannot acquire or release its managed-channel owner. -/
+structure Client where
+  private mk ::
+  private invoker : TrustedInvoker
+
+namespace Client
+
+private def encodedIdentity (request : ByteArray) : Except Unit ByteArray :=
+  .ok request
+
+/-!
+Bind a dedicated OTLP channel.  Its caller remains responsible for closing the
+exact `ManagedChannel`; this view intentionally has no close operation.
+-/
+def ofManagedChannel
+    (channel : _root_.Grpc.ManagedChannel
+      _root_.Grpc.Client.Connection) : Client :=
+  .mk {
+    invoke := fun method deadline cancellation request =>
+      match cancellation with
+      | none =>
+          _root_.Grpc.ManagedChannel.unaryWithDeadline
+            channel deadline method encodedIdentity
+              OpenTelemetry.Export.Otlp.Logs.decodeResponse request
+      | some cancellation =>
+          _root_.Grpc.ManagedChannel.unaryWithDeadlineAndCancellation
+            channel deadline cancellation method encodedIdentity
+              OpenTelemetry.Export.Otlp.Logs.decodeResponse request
+  }
+
+/-- Compatibility spelling emphasizing that the channel is a shared owner. -/
+def ofSharedChannel
+    (channel : _root_.Grpc.ManagedChannel
+      _root_.Grpc.Client.Connection) : Client :=
+  ofManagedChannel channel
+
+/-- Construct a client from the trusted deterministic-test seam. -/
+def ofTrustedInvoker (invoker : TrustedInvoker) : Client :=
+  .mk invoker
+
+/-!
+Send the immutable request bytes to the generated OTLP Export method using the
+caller's remaining deadline and optional terminal cancellation owner.
+-/
+def exportLogs
+    (client : Client)
+    (deadline : RpcDeadline)
+    (cancellation : Option Cancellation)
+    (request : ByteArray) : IO (Except Error ExportResult) :=
+  client.invoker.invoke OpenTelemetry.Export.Otlp.Logs.exportMethod
+    deadline cancellation request
+
+end Client
+
+/-! ## Production batch-processor binding -/
+
+/-- Ceiling conversion required by gRPC's integral-seconds timeout header. -/
+def remainingDeadlineSeconds (remainingMilliseconds : Nat) : Nat :=
+  (remainingMilliseconds + 999) / 1_000
+
+private def closeManagedChannelWithin
+    {ChannelResource : Type}
+    (channel : _root_.Grpc.ManagedChannel ChannelResource)
+    (milliseconds : Nat) : IO (Except Unit Unit) := do
+  match ← _root_.Grpc.ManagedChannel.closeWithin channel milliseconds with
+  | .settled (.ok ()) => pure (.ok ())
+  | .settled (.error _) | .stillClosing | .needsDriver => pure (.error ())
+
+private def cancelAfter
+    (remainingMilliseconds : Nat)
+    (cancellation disarm : Cancellation) : IO Unit := do
+  let sleeper ← (Std.Async.Sleep.mk
+    (Std.Time.Millisecond.Offset.ofNat remainingMilliseconds)).block
+  let expired ← (Std.Async.Selectable.one #[
+    .case disarm.selector fun _ => pure false,
+    .case sleeper.selector fun _ => pure true
+  ]).block
+  if expired then cancellation.cancel
+
+private abbrev TimerTask := Task (Except IO.Error Unit)
+
+/-- Project a decoded OTLP response onto the batch settlement vocabulary. -/
+def outcomeOfExportResult (response : ExportResult) : ExportOutcome :=
+  if response.partialSuccessPresent then
+    .partialSuccess response.rejectedLogRecords
+  else
+    .success
+
+private def send
+    (client : Client)
+    (bytes : ByteArray) (remainingMilliseconds : Nat) : IO ExportOutcome := do
+  if remainingMilliseconds == 0 then
+    pure .overallDeadlineExpired
+  else
+    let seconds := remainingDeadlineSeconds remainingMilliseconds
+    let some deadline := _root_.Grpc.RpcDeadline.ofSeconds? seconds
+      | pure .exception
+    let cancellation ← _root_.Grpc.Cancellation.create
+    let disarm ← _root_.Grpc.Cancellation.create
+    let timer : Except IO.Error TimerTask ← try
+      pure (Except.ok (← IO.asTask
+        (cancelAfter remainingMilliseconds cancellation disarm)
+        Task.Priority.dedicated))
+    catch error =>
+      pure (Except.error error)
+    match timer with
+    | .error _ => pure .exception
+    | .ok owner =>
+        let result : Except Error ExportResult ← try
+          client.exportLogs deadline (some cancellation) bytes
+        catch _ =>
+          pure (.error .actionFailed)
+        disarm.cancel
+        match ← IO.wait owner with
+        | .error _ => pure .exception
+        | .ok () =>
+            match result with
+            | .error error => pure error.toOutcome
+            | .ok response => pure (outcomeOfExportResult response)
+
+private def encoder (resource : OpenTelemetry.Resource) : Encoder := {
+  encode := fun records =>
+    match OpenTelemetry.Export.Otlp.Logs.encodeBatch {
+        resource
+        records := records.toArray
+      } with
+    | .ok bytes => .ok bytes
+    | .error _ => .error ()
+}
+
+/-!
+Create a dedicated lazy OTLP channel and transfer its close capability to a
+transport-neutral batch processor.  Millisecond cancellation spans lazy
+initialization and each RPC; gRPC's ceiling timeout is a peer/local fallback.
+A bounded nonterminal channel-close observation is reported as backend-close
+failure, causing the processor to retain exact cleanup custody without
+authorizing a second close attempt.
+-/
+def create
+    (resource : OpenTelemetry.Resource)
+    (configuration : _root_.Grpc.ManagedChannel.Config)
+    (scheduler : Scheduler :=
+      OpenTelemetry.SDK.Logs.BatchProcessor.Scheduler.production) :
+    IO (Except OpenFailure Runtime) := do
+  let channel ← _root_.Grpc.ManagedChannel.create configuration
+  let client := Client.ofManagedChannel channel
+  let backend : Backend := {
+    send := Logs.send client
+    close := closeManagedChannelWithin channel
+      _root_.Grpc.productionCloseBudgetMilliseconds
+  }
+  OpenTelemetry.SDK.Logs.BatchProcessor.openWith
+    (encoder resource) backend scheduler
+
+/-! ## Deterministic production-boundary seams -/
+
+namespace TestSupport
+
+/-- Exercise the exact production deadline/cancellation wrapper. -/
+def send
+    (client : Client) (bytes : ByteArray) (remainingMilliseconds : Nat) :
+    IO ExportOutcome :=
+  Logs.send client bytes remainingMilliseconds
+
+/-- Exercise the exact bounded managed-channel close projection. -/
+def closeManagedChannelWithin
+    {ChannelResource : Type}
+    (channel : _root_.Grpc.ManagedChannel ChannelResource)
+    (milliseconds : Nat) : IO (Except Unit Unit) :=
+  Logs.closeManagedChannelWithin channel milliseconds
+
+end TestSupport
+
+end OpenTelemetry.Export.Otlp.Grpc.Logs

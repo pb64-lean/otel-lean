@@ -2,6 +2,16 @@
 
 package(default_visibility = ["//visibility:public"])
 
+config_setting(
+    name = "linux",
+    constraint_values = ["@platforms//os:linux"],
+)
+
+config_setting(
+    name = "macos",
+    constraint_values = ["@platforms//os:macos"],
+)
+
 exports_files([
     "CHANGELOG.md",
     "MODULE.bazel",
@@ -13,4 +23,14 @@ exports_files([
 alias(
     name = "otel",
     actual = "//lean:otel",
+)
+
+alias(
+    name = "otlp_logs",
+    actual = "//lean/OpenTelemetry/Export/Otlp:logs",
+)
+
+alias(
+    name = "otlp_grpc_logs",
+    actual = "//lean/OpenTelemetry/Export/Otlp/Grpc:logs",
 )

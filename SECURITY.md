@@ -17,7 +17,13 @@ behavior, potential impact, and any known mitigation when possible.
 
 ## Security boundary
 
-Telemetry inputs, propagation headers, exporter configuration, collector
-responses, and transport failures are untrusted. Implementations must enforce
-explicit size and cardinality limits, avoid placing secrets in diagnostics,
-and preserve bounded memory and lifecycle ownership under failure.
+Exporter configuration, collector responses, and transport failures are
+untrusted. Implementations must enforce explicit size and cardinality limits,
+avoid placing secrets in diagnostics, and preserve bounded lifecycle ownership
+under failure.
+
+The current logs SDK bounds queued and in-flight *record counts*, but the API
+does not impose byte limits on a caller-owned event or its recursive values.
+Applications that derive telemetry from untrusted or arbitrarily large input
+must enforce an appropriate payload bound before calling `Logger.emit`; the
+OTLP codec validates wire shape, not application-specific size policy.

@@ -10,6 +10,7 @@ lean_library(
         "//lean/OpenTelemetry:attributes",
         "//lean/OpenTelemetry:logs",
         "//lean/OpenTelemetry/SDK/Logs:batch",
+        "//lean/OpenTelemetry/SDK/Logs:batch_processor",
     ],
 )
 

@@ -1,0 +1,682 @@
+import OpenTelemetry.SDK.Logs.BatchProcessor
+
+namespace OpenTelemetry.SDK.Logs.Test.BatchProcessor
+
+open OpenTelemetry.SDK.Logs.Batch
+open OpenTelemetry.SDK.Logs.BatchProcessor
+
+private def fail (detail : String) : IO α :=
+  throw (IO.userError detail)
+
+private def expect (condition : Bool) (detail : String) : IO Unit :=
+  unless condition do fail detail
+
+private def expectEq [BEq α] [Repr α]
+    (actual expected : α) (detail : String) : IO Unit :=
+  unless actual == expected do
+    fail s!"{detail}: expected {repr expected}, got {repr actual}"
+
+private def expectAccepted (decision : Decision) (detail : String) : IO Unit :=
+  match decision with
+  | .accepted _ => pure ()
+  | _ => fail detail
+
+private def expectCloseOk
+    (result : Except CloseError Unit) (detail : String) : IO Unit :=
+  match result with
+  | .ok () => pure ()
+  | .error error => fail s!"{detail}: {error}"
+
+private def expectCloseError
+    (result : Except CloseError Unit) (expected : CloseError)
+    (detail : String) : IO Unit :=
+  match result with
+  | .error actual => expectEq actual expected detail
+  | .ok () => fail s!"{detail}: expected {expected}, got success"
+
+private def fixtureEvent
+    (message : String := "runtime-secret-body") : OpenTelemetry.Logs.Event := {
+  timeUnixNano := 1
+  observedTimeUnixNano := 2
+  severityNumber := .info
+  scope := { name := "OpenTelemetry.SDK.Logs.Test.BatchProcessor" }
+  body := some (.string message)
+}
+
+private structure ManualScheduler where
+  now : IO.Ref Nat
+  clockCalls : IO.Ref Nat
+  failClockAt : IO.Ref (Option Nat)
+  failSleep : IO.Ref Bool
+  failChoose : IO.Ref Bool
+  chosen : IO.Ref (Option Nat)
+  delays : IO.Ref (Array Nat)
+
+private def ManualScheduler.create (startedAt : Nat := 0) : IO ManualScheduler := do
+  pure {
+    now := ← IO.mkRef startedAt
+    clockCalls := ← IO.mkRef 0
+    failClockAt := ← IO.mkRef none
+    failSleep := ← IO.mkRef false
+    failChoose := ← IO.mkRef false
+    chosen := ← IO.mkRef none
+    delays := ← IO.mkRef #[]
+  }
+
+private def ManualScheduler.read (scheduler : ManualScheduler) : IO Nat := do
+  let call := (← scheduler.clockCalls.get) + 1
+  scheduler.clockCalls.set call
+  if (← scheduler.failClockAt.get) == some call then
+    throw (IO.userError s!"injected-secret-clock-{call}")
+  pure (← scheduler.now.get)
+
+private def ManualScheduler.sleep
+    (scheduler : ManualScheduler) (milliseconds : Nat) : IO Unit := do
+  scheduler.delays.modify (·.push milliseconds)
+  if ← scheduler.failSleep.get then
+    throw (IO.userError "injected-secret-sleeper")
+  scheduler.now.modify (· + milliseconds)
+
+private def ManualScheduler.choose
+    (scheduler : ManualScheduler) (window : RetryDelay) : IO Nat := do
+  if ← scheduler.failChoose.get then
+    throw (IO.userError "injected-secret-jitter")
+  let chosen ← scheduler.chosen.get
+  pure (chosen.getD window.lowerInclusiveMilliseconds)
+
+private def ManualScheduler.effects
+    (scheduler : ManualScheduler)
+    (beforeRuntimeAllocation : IO Unit := pure ())
+    (beforeWorkerTask : IO Unit := pure ())
+    (beforeCloseTask : IO Unit := pure ())
+    (beforeCloseTaskPublication : IO Unit := pure ()) : Scheduler := {
+  monotonicMilliseconds := scheduler.read
+  sleepMilliseconds := scheduler.sleep
+  waitForWake := fun _ milliseconds => do
+    scheduler.sleep milliseconds
+    pure true
+  chooseRetryDelay := scheduler.choose
+  beforeRuntimeAllocation
+  beforeWorkerTask
+  beforeCloseTask
+  beforeCloseTaskPublication
+}
+
+private structure AttemptObservation where
+  bytes : ByteArray
+  remaining : Nat
+deriving BEq
+
+private instance : Repr AttemptObservation where
+  reprPrec observation _ :=
+    repr (observation.bytes.size, observation.remaining)
+
+private structure BackendRecorder where
+  outcomes : IO.Ref (List ExportOutcome)
+  attempts : IO.Ref (Array AttemptObservation)
+  closeCalls : IO.Ref Nat
+  failClose : IO.Ref Bool
+
+private def BackendRecorder.create
+    (outcomes : List ExportOutcome := [.success]) : IO BackendRecorder := do
+  pure {
+    outcomes := ← IO.mkRef outcomes
+    attempts := ← IO.mkRef #[]
+    closeCalls := ← IO.mkRef 0
+    failClose := ← IO.mkRef false
+  }
+
+private def BackendRecorder.next (recorder : BackendRecorder) : IO ExportOutcome := do
+  match ← recorder.outcomes.get with
+  | [] => pure .success
+  | outcome :: rest =>
+      recorder.outcomes.set rest
+      pure outcome
+
+private def BackendRecorder.backend (recorder : BackendRecorder) : Backend := {
+  send := fun bytes remaining => do
+    recorder.attempts.modify (·.push { bytes, remaining })
+    recorder.next
+  close := do
+    recorder.closeCalls.modify (· + 1)
+    if ← recorder.failClose.get then pure (.error ()) else pure (.ok ())
+}
+
+private def deterministicBytes : ByteArray :=
+  ByteArray.mk #[0xaa, 0xbb, 0xcc]
+
+private def deterministicEncoder : Encoder :=
+  ⟨fun _ => .ok deterministicBytes⟩
+
+private def manualRuntime
+    (recorder : BackendRecorder) (scheduler : ManualScheduler)
+    (encoder : Encoder := deterministicEncoder) : IO Runtime :=
+  TestSupport.createManual encoder recorder.backend scheduler.effects
+
+private def testImmutableRetryAndTruthfulFlush : IO Unit := do
+  let scheduler ← ManualScheduler.create 100
+  let recorder ← BackendRecorder.create [
+    .status .unavailable,
+    .status .resourceExhausted,
+    .partialSuccess 1
+  ]
+  let runtime ← manualRuntime recorder scheduler
+  expectAccepted (← BatchProcessor.emitApplication
+    runtime (fixtureEvent))
+    "valid application event was not accepted"
+  let ticket ← match ← TestSupport.requestFlush runtime with
+    | .ok ticket => pure ticket
+    | .error error => fail s!"flush ticket failed: {repr error}"
+  expect (← TestSupport.pumpOne runtime) "worker did not process queued batch"
+  expect (← TestSupport.flushComplete runtime ticket)
+    "flush completed before exact cutoff cleared"
+  let attempts ← recorder.attempts.get
+  expectEq attempts.size 3 "retry attempt count"
+  for attempt in attempts do
+    expect (attempt.bytes == deterministicBytes) "retry mutated request bytes"
+  expectEq (attempts.map (·.remaining)) #[10_000, 9_200, 8_000]
+    "one absolute deadline was not reused"
+  expectEq (← scheduler.delays.get) #[800, 1_200]
+    "retry backoff/jitter schedule"
+  let snapshot ← BatchProcessor.snapshot runtime
+  expectEq snapshot.acknowledged 0 "partial success acknowledgement count"
+  expectEq snapshot.rejected 1 "partial success rejection count"
+  let report ← match ← BatchProcessor.forceFlushWithTimeout
+      runtime 30 with
+    | .ok report => pure report
+    | .error error => fail s!"truthful force flush failed: {repr error}"
+  expectEq report.rejected 1 "flush hid rejected records"
+  expectCloseOk (← BatchProcessor.close runtime)
+    "retry runtime close"
+
+private def testForceFlushSpansResidualBatch : IO Unit := do
+  let scheduler ← ManualScheduler.create
+  let recorder ← BackendRecorder.create
+  let runtime ← TestSupport.createManual deterministicEncoder recorder.backend scheduler.effects
+  for index in List.range 600 do
+    expectAccepted
+      (← BatchProcessor.emitApplication runtime
+        (fixtureEvent s!"residual-{index}"))
+      s!"residual event {index} was rejected"
+  let ticket ← match ← TestSupport.requestFlush runtime with
+    | .ok ticket => pure ticket
+    | .error error => fail s!"residual flush request failed: {repr error}"
+  expect (← TestSupport.pumpScheduledOne runtime)
+    "forced full batch was not scheduled"
+  expectEq (← recorder.attempts.get).size 1
+    "first forced batch attempt count"
+  expect (!(← TestSupport.flushComplete runtime ticket))
+    "flush completed before its residual record"
+  for index in List.range 500 do
+    expectAccepted
+      (← BatchProcessor.emitApplication runtime
+        (fixtureEvent s!"post-cutoff-{index}"))
+      s!"post-cutoff event {index} was rejected"
+  expect (← TestSupport.pumpScheduledOne runtime)
+    "forced residual batch lost its immediate scheduling state"
+  expectEq (← recorder.attempts.get).size 2
+    "residual forced batch attempt count"
+  expect (← TestSupport.flushComplete runtime ticket)
+    "flush did not cover its >512-record cutoff"
+  expect (!(← TestSupport.pumpScheduledOne runtime))
+    "force-flush leaked into the post-cutoff partial batch"
+  expectEq (← recorder.attempts.get).size 2
+    "post-cutoff partial batch bypassed its batching window"
+  expectCloseOk (← BatchProcessor.close runtime)
+    "residual flush runtime close"
+
+private def testEmptyFlushDoesNotForceFutureAdmission : IO Unit := do
+  let scheduler ← ManualScheduler.create
+  let recorder ← BackendRecorder.create
+  let runtime ← TestSupport.createManual deterministicEncoder recorder.backend scheduler.effects
+  match ← BatchProcessor.forceFlushWithTimeout runtime 10 with
+  | .error error => fail s!"empty flush failed: {repr error}"
+  | .ok report => expectEq report.cutoff 0 "empty flush cutoff"
+  expectAccepted
+    (← BatchProcessor.emitApplication runtime fixtureEvent)
+    "post-empty-flush event was rejected"
+  expect (!(← TestSupport.pumpScheduledOne runtime))
+    "empty flush forced a future admission"
+  expectEq (← recorder.attempts.get).size 0
+    "future admission skipped its batching window after empty flush"
+  expectCloseOk (← BatchProcessor.close runtime)
+    "empty flush runtime close"
+
+private def testEncoderFailureSettlesUnknown : IO Unit := do
+  let scheduler ← ManualScheduler.create
+  let recorder ← BackendRecorder.create
+  let runtime ← manualRuntime recorder scheduler ⟨fun _ => .error ()⟩
+  expectAccepted (← BatchProcessor.emitApplication
+    runtime (fixtureEvent))
+    "encoder-failure event admission"
+  discard <| TestSupport.pumpOne runtime
+  let snapshot ← BatchProcessor.snapshot runtime
+  expectEq snapshot.pending 0 "encoder failure left pending record"
+  expectEq snapshot.resident 0 "encoder failure left resident record"
+  expectEq snapshot.unknown 1 "encoder failure was not outcome-unknown"
+  expectEq (← recorder.attempts.get).size 0
+    "encoder failure reached backend"
+  expectCloseOk (← BatchProcessor.close runtime)
+    "encoder-failure close"
+
+private def testClockBackendAndSleepFailures : IO Unit := do
+  let clockScheduler ← ManualScheduler.create
+  -- First admission stamps the batching window and pump observes due work;
+  -- fail the dispatch-wide deadline capture itself.
+  clockScheduler.failClockAt.set (some 3)
+  let clockRecorder ← BackendRecorder.create
+  let clockRuntime ← manualRuntime clockRecorder clockScheduler
+  discard <| BatchProcessor.emitApplication
+    clockRuntime fixtureEvent
+  discard <| TestSupport.pumpOne clockRuntime
+  expectEq (← BatchProcessor.snapshot clockRuntime).unknown 1
+    "clock failure settlement"
+  expectCloseOk (← BatchProcessor.close clockRuntime)
+    "clock failure close"
+
+  let raisingScheduler ← ManualScheduler.create
+  let raisingCalls ← IO.mkRef 0
+  let raisingBackend : Backend := {
+    send := fun _ _ => do
+      raisingCalls.modify (· + 1)
+      throw (IO.userError "injected-secret-backend")
+    close := pure (.ok ())
+  }
+  let raisingRuntime ← TestSupport.createManual deterministicEncoder raisingBackend raisingScheduler.effects
+  discard <| BatchProcessor.emitApplication
+    raisingRuntime fixtureEvent
+  discard <| TestSupport.pumpOne raisingRuntime
+  expectEq (← BatchProcessor.snapshot raisingRuntime).unknown 1
+    "backend raise settlement"
+  expectEq (← raisingCalls.get) 1 "backend raise attempt count"
+  expectCloseOk (← BatchProcessor.close raisingRuntime)
+    "backend raise close"
+
+  let sleepScheduler ← ManualScheduler.create
+  sleepScheduler.failSleep.set true
+  let sleepRecorder ← BackendRecorder.create [.status .unavailable]
+  let sleepRuntime ← manualRuntime sleepRecorder sleepScheduler
+  discard <| BatchProcessor.emitApplication
+    sleepRuntime fixtureEvent
+  discard <| TestSupport.pumpOne sleepRuntime
+  expectEq (← BatchProcessor.snapshot sleepRuntime).unknown 1
+    "retry sleeper failure settlement"
+  expectCloseOk (← BatchProcessor.close sleepRuntime)
+    "retry sleeper failure close"
+
+  let chooserScheduler ← ManualScheduler.create
+  chooserScheduler.failChoose.set true
+  let chooserRecorder ← BackendRecorder.create [.status .unavailable, .success]
+  let chooserRuntime ← manualRuntime chooserRecorder chooserScheduler
+  discard <| BatchProcessor.emitApplication
+    chooserRuntime fixtureEvent
+  discard <| TestSupport.pumpOne chooserRuntime
+  expectEq (← chooserScheduler.delays.get) #[800]
+    "chooser failure did not use safe lower jitter edge"
+  expectEq (← BatchProcessor.snapshot chooserRuntime).acknowledged 1
+    "chooser failure prevented retry settlement"
+  expectCloseOk (← BatchProcessor.close chooserRuntime)
+    "chooser failure close"
+
+private def testOverDeadlineBackendCannotWin : IO Unit := do
+  let scheduler ← ManualScheduler.create
+  let calls ← IO.mkRef 0
+  let backend : Backend := {
+    send := fun _ _ => do
+      calls.modify (· + 1)
+      scheduler.now.modify (· + 10_001)
+      pure .success
+    close := pure (.ok ())
+  }
+  let runtime ← TestSupport.createManual deterministicEncoder backend scheduler.effects
+  discard <| BatchProcessor.emitApplication runtime fixtureEvent
+  discard <| TestSupport.pumpOne runtime
+  let snapshot ← BatchProcessor.snapshot runtime
+  expectEq snapshot.acknowledged 0 "late success crossed absolute deadline"
+  expectEq snapshot.unknown 1 "late success was not marked unknown"
+  expectEq (← calls.get) 1 "late backend attempt count"
+  expectCloseOk (← BatchProcessor.close runtime)
+    "late backend close"
+
+private def testForceFlushTimeout : IO Unit := do
+  let scheduler ← ManualScheduler.create
+  let recorder ← BackendRecorder.create
+  let runtime ← manualRuntime recorder scheduler
+  discard <| BatchProcessor.emitApplication runtime fixtureEvent
+  match ← BatchProcessor.forceFlushWithTimeout runtime 3 with
+  | .error .timedOut => pure ()
+  | result => fail s!"force flush timeout mismatch: {repr result}"
+  expectCloseOk (← BatchProcessor.close runtime)
+    "timed-out flush close"
+
+private def testLateFlushCompletionCannotWin : IO Unit := do
+  let scheduler ← ManualScheduler.create
+  let recorder ← BackendRecorder.create
+  let runtime ← manualRuntime recorder scheduler
+  discard <| BatchProcessor.emitApplication runtime fixtureEvent
+  let ticket ← match ← TestSupport.requestFlush runtime with
+    | .ok ticket => pure ticket
+    | .error error => fail s!"late flush ticket failed: {repr error}"
+  discard <| TestSupport.pumpOne runtime
+  scheduler.now.set 4
+  match ← TestSupport.awaitFlushUntil runtime ticket 3 with
+  | .error .timedOut => pure ()
+  | result => fail s!"late flush completion won timeout: {repr result}"
+  expectCloseOk (← BatchProcessor.close runtime)
+    "late flush close"
+
+private partial def awaitWorkerStopped
+    (runtime : Runtime) (remaining : Nat := 2_000) : IO Unit := do
+  if !(← BatchProcessor.snapshot runtime).workerOwned then
+    pure ()
+  else if remaining == 0 then
+    fail "worker did not publish terminal ownership"
+  else
+    IO.sleep 1
+    awaitWorkerStopped runtime (remaining - 1)
+
+private partial def awaitDelay
+    (delays : IO.Ref (Array Nat)) (remaining : Nat := 2_000) : IO Unit := do
+  if !(← delays.get).isEmpty then
+    pure ()
+  else if remaining == 0 then
+    fail "worker never entered scheduled sleep"
+  else
+    IO.sleep 1
+    awaitDelay delays (remaining - 1)
+
+private def awaitSignal
+    (signal : IO.Promise Unit) (detail : String) : IO Unit := do
+  let some () ← IO.wait signal.result?
+    | fail detail
+
+private partial def awaitWaitCount
+    (waits : IO.Ref (Array Nat)) (count : Nat) (remaining : Nat := 2_000) :
+    IO Unit := do
+  if count ≤ (← waits.get).size then
+    pure ()
+  else if remaining == 0 then
+    fail s!"worker did not publish wait {count}"
+  else
+    IO.sleep 1
+    awaitWaitCount waits count (remaining - 1)
+
+private def testFirstAdmissionStartsOneWindow : IO Unit := do
+  let clock ← IO.mkRef 0
+  let waits ← IO.mkRef (#[] : Array Nat)
+  let firstEntered : IO.Promise Unit ← IO.Promise.new
+  let firstWoken : IO.Promise Unit ← IO.Promise.new
+  let releaseFirst : IO.Promise Unit ← IO.Promise.new
+  let waitCalls ← IO.mkRef 0
+  let scheduler : Scheduler := {
+    monotonicMilliseconds := clock.get
+    sleepMilliseconds := fun milliseconds => clock.modify (· + milliseconds)
+    waitForWake := fun wake milliseconds => do
+      let call := (← waitCalls.get) + 1
+      waitCalls.set call
+      waits.modify (·.push milliseconds)
+      if call == 1 then firstEntered.resolve ()
+      let sleeper ← (Std.Async.Sleep.mk
+        (Std.Time.Millisecond.Offset.ofNat 5_000)).block
+      let expired ← (Std.Async.Selectable.one #[
+        .case wake.selector fun _ => pure false,
+        .case sleeper.selector fun _ => pure true
+      ]).block
+      if call == 1 && !expired then
+        firstWoken.resolve ()
+        awaitSignal releaseFirst "first wait release dropped"
+      pure expired
+    chooseRetryDelay := fun window => pure window.lowerInclusiveMilliseconds
+  }
+  let recorder ← BackendRecorder.create
+  let runtime ← match ← openWith deterministicEncoder recorder.backend scheduler with
+    | .ok runtime => pure runtime
+    | .error failure => fail s!"wake runtime open failed: {repr failure}"
+  awaitSignal firstEntered "worker did not enter initial wait"
+  discard <| BatchProcessor.emitApplication runtime fixtureEvent
+  awaitSignal firstWoken "first admission did not wake idle worker"
+  clock.set 999
+  releaseFirst.resolve ()
+  awaitWaitCount waits 2
+  let observed ← waits.get
+  expectEq observed[0]! 1_000 "initial idle wait"
+  expectEq observed[1]! 1
+    "first admission opened a second one-second window"
+  expectCloseOk (← BatchProcessor.close runtime)
+    "first-admission wake close"
+
+private def testWorkerFatalAndSleepingClose : IO Unit := do
+  let fatalScheduler ← ManualScheduler.create
+  fatalScheduler.failSleep.set true
+  let fatalRecorder ← BackendRecorder.create
+  let fatalRuntime ← match ← openWith deterministicEncoder fatalRecorder.backend
+      fatalScheduler.effects with
+    | .ok runtime => pure runtime
+    | .error failure => fail s!"fatal worker open failed: {repr failure}"
+  awaitWorkerStopped fatalRuntime
+  let fatalSnapshot ← BatchProcessor.snapshot fatalRuntime
+  expectEq fatalSnapshot.phase Phase.draining
+    "fatal sleeper did not fail closed"
+  match ← BatchProcessor.emitApplication
+      fatalRuntime fixtureEvent with
+  | .rejected .notAccepting => pure ()
+  | _ => fail "fatal worker continued accepting records"
+  expectCloseError (← BatchProcessor.close fatalRuntime)
+    .workerFailed "fatal worker close classification"
+  expectEq (← fatalRecorder.closeCalls.get) 1
+    "fatal worker close omitted or duplicated channel cleanup"
+  expectCloseError (← BatchProcessor.close fatalRuntime)
+    .workerFailed "fatal worker cached close classification"
+  expectEq (← fatalRecorder.closeCalls.get) 1
+    "fatal worker cached close retried channel cleanup"
+  expectEq (← BatchProcessor.snapshot fatalRuntime).phase
+    Phase.closed
+    "fatal worker error did not complete supervisor cleanup"
+
+  let delayCalls ← IO.mkRef (#[] : Array Nat)
+  let sleepingScheduler : Scheduler := {
+    monotonicMilliseconds := IO.monoMsNow
+    sleepMilliseconds := fun milliseconds => do
+      delayCalls.modify (·.push milliseconds)
+      IO.sleep 10
+    waitForWake := fun _ milliseconds => do
+      delayCalls.modify (·.push milliseconds)
+      IO.sleep 10
+      pure true
+    chooseRetryDelay := fun window => pure window.lowerInclusiveMilliseconds
+  }
+  let sleepingRecorder ← BackendRecorder.create
+  let sleepingRuntime ← match ← openWith deterministicEncoder
+      sleepingRecorder.backend sleepingScheduler with
+    | .ok runtime => pure runtime
+    | .error failure => fail s!"sleeping worker open failed: {repr failure}"
+  awaitDelay delayCalls
+  let some firstDelay := (← delayCalls.get)[0]?
+    | fail "worker delay observation missing"
+  expectEq firstDelay workerWakeMilliseconds "worker wake was not one second"
+  expectCloseOk (← BatchProcessor.close sleepingRuntime)
+    "sleeping worker close"
+  expectEq (← BatchProcessor.snapshot sleepingRuntime).phase
+    Phase.closed
+    "sleeping worker close did not finish"
+
+private def awaitCloseTask
+    (task : Task (Except IO.Error (Except CloseError Unit))) : IO Unit := do
+  match ← IO.wait task with
+  | .ok result => expectCloseOk result "concurrent close task"
+  | .error error => fail s!"concurrent close task raised: {error}"
+
+private def testConcurrentCloseJoinsOnce : IO Unit := do
+  let scheduler ← ManualScheduler.create
+  let closeCalls ← IO.mkRef 0
+  let backend : Backend := {
+    send := fun _ _ => pure .success
+    close := do
+      closeCalls.modify (· + 1)
+      IO.sleep 10
+      pure (.ok ())
+  }
+  let runtime ← TestSupport.createManual deterministicEncoder backend scheduler.effects
+  let first ← IO.asTask (BatchProcessor.close runtime)
+    Task.Priority.dedicated
+  let second ← IO.asTask (BatchProcessor.close runtime)
+    Task.Priority.dedicated
+  awaitCloseTask first
+  awaitCloseTask second
+  expectEq (← closeCalls.get) 1 "concurrent close retried channel effect"
+  expectCloseOk (← BatchProcessor.close runtime)
+    "cached third close"
+  expectEq (← closeCalls.get) 1 "cached close retried channel effect"
+
+  let fallbackScheduler ← ManualScheduler.create
+  let fallbackRecorder ← BackendRecorder.create
+  let fallbackEffects := fallbackScheduler.effects (beforeCloseTask :=
+    throw (IO.userError "secret-close-task-allocation"))
+  let fallbackRuntime ← TestSupport.createManual deterministicEncoder fallbackRecorder.backend fallbackEffects
+  expectCloseOk (← BatchProcessor.close fallbackRuntime)
+    "close-task synchronous fallback"
+  expectEq (← fallbackRecorder.closeCalls.get) 1
+    "close-task fallback duplicated channel close"
+
+  let publicationScheduler ← ManualScheduler.create
+  let publicationHookEntered ← IO.Promise.new
+  let publicationHookRelease ← IO.Promise.new
+  let publicationEntered ← IO.Promise.new
+  let publicationRelease ← IO.Promise.new
+  let publicationCloseCalls ← IO.mkRef 0
+  let publicationBackend : Backend := {
+    send := fun _ _ => pure .success
+    close := do
+      publicationCloseCalls.modify (· + 1)
+      publicationEntered.resolve ()
+      awaitSignal publicationRelease
+        "publication-failure backend close was not released"
+      pure (.ok ())
+  }
+  let publicationEffects := publicationScheduler.effects
+    (beforeCloseTaskPublication := do
+      publicationHookEntered.resolve ()
+      awaitSignal publicationHookRelease
+        "close-task publication hook was not released"
+      throw (IO.userError "secret-close-task-publication"))
+  let publicationRuntime ← TestSupport.createManual deterministicEncoder publicationBackend publicationEffects
+  expect (!(← TestSupport.hasRetainedCloseTask publicationRuntime))
+    "unclaimed runtime invented a retained close task"
+  let publicationFirst ← IO.asTask
+    (BatchProcessor.close publicationRuntime)
+    Task.Priority.dedicated
+  awaitSignal publicationHookEntered
+    "close-task publication hook did not begin"
+  expectEq (← publicationCloseCalls.get) 0
+    "close task ran before its exact handle was published"
+  publicationHookRelease.resolve ()
+  awaitSignal publicationEntered
+    "publication-failure backend close did not begin"
+  expect (← TestSupport.hasRetainedCloseTask publicationRuntime)
+    "publication failure lost the exact detached close task"
+  let publicationSecond ← IO.asTask
+    (BatchProcessor.close publicationRuntime)
+    Task.Priority.dedicated
+  expectEq (← publicationCloseCalls.get) 1
+    "close-task publication failure duplicated channel close"
+  publicationRelease.resolve ()
+  awaitCloseTask publicationFirst
+  awaitCloseTask publicationSecond
+  expectEq (← publicationCloseCalls.get) 1
+    "joined publication failure retried channel close"
+
+private def testBackendCloseFailureRetainsRuntime : IO Unit := do
+  let scheduler ← ManualScheduler.create
+  let recorder ← BackendRecorder.create
+  recorder.failClose.set true
+  let runtime ← manualRuntime recorder scheduler
+
+  expectCloseError (← BatchProcessor.close runtime)
+    .backendCloseFailed "backend close failure classification"
+  let failed ← BatchProcessor.snapshot runtime
+  expectEq failed.phase Phase.draining
+    "backend close failure terminalized the runtime cleanly"
+  expect failed.channelOwned
+    "backend close failure erased the logical channel owner"
+  expect (!failed.workerOwned && failed.resident == 0)
+    "backend close failure retained unrelated worker or record custody"
+  match ← BatchProcessor.emitApplication runtime fixtureEvent with
+  | .rejected .notAccepting => pure ()
+  | _ => fail "backend close failure reopened runtime admission"
+
+  expectCloseError (← BatchProcessor.close runtime)
+    .backendCloseFailed "cached backend close failure classification"
+  expectEq (← recorder.closeCalls.get) 1
+    "cached backend close failure retried the ambiguous close effect"
+  let cached ← BatchProcessor.snapshot runtime
+  expectEq cached.phase Phase.draining
+    "cached backend close failure terminalized the runtime cleanly"
+  expect cached.channelOwned
+    "cached backend close failure erased the logical channel owner"
+
+private def testOpenFailureRetainsExactOwner : IO Unit := do
+  let allocationScheduler ← ManualScheduler.create
+  let allocationRecorder ← BackendRecorder.create
+  allocationRecorder.failClose.set true
+  let allocationEffects := allocationScheduler.effects
+    (throw (IO.userError "secret-runtime-allocation"))
+  let allocationFailure ← match ← openWith deterministicEncoder
+      allocationRecorder.backend allocationEffects with
+    | .ok runtime =>
+        discard <| BatchProcessor.close runtime
+        fail "injected runtime allocation unexpectedly succeeded"
+    | .error failure => pure failure
+  expectEq allocationFailure.error OpenError.runtimeAllocation
+    "runtime-allocation error classification"
+  expect allocationFailure.hasRetainedOwner
+    "runtime-allocation failure erased backend owner"
+  expect (!(reprStr allocationFailure).contains "secret")
+    "open failure rendered injected details"
+  let some allocationOwner := allocationFailure.retainedOwner?
+    | fail "missing retained allocation owner"
+  match ← allocationOwner.close with
+  | .error .backendCloseFailed => pure ()
+  | result => fail s!"ambiguous allocation owner mismatch: {repr result}"
+  expectEq (← allocationRecorder.closeCalls.get) 1
+    "ambiguous allocation close was retried"
+
+  let taskScheduler ← ManualScheduler.create
+  let taskRecorder ← BackendRecorder.create
+  taskRecorder.failClose.set true
+  let taskEffects := taskScheduler.effects (beforeWorkerTask :=
+    throw (IO.userError "secret-worker-task"))
+  let taskFailure ← match ← openWith deterministicEncoder
+      taskRecorder.backend taskEffects with
+    | .ok runtime =>
+        discard <| BatchProcessor.close runtime
+        fail "injected worker allocation unexpectedly succeeded"
+    | .error failure => pure failure
+  expectEq taskFailure.error OpenError.workerTask
+    "worker-task error classification"
+  let some taskOwner := taskFailure.retainedOwner?
+    | fail "worker-task failure erased runtime owner"
+  match ← taskOwner.close with
+  | .error .backendCloseFailed => pure ()
+  | result => fail s!"retained runtime close mismatch: {repr result}"
+  expectEq (← taskRecorder.closeCalls.get) 1
+    "retained runtime retried ambiguous channel close"
+
+def run : IO Unit := do
+  testImmutableRetryAndTruthfulFlush
+  testForceFlushSpansResidualBatch
+  testEmptyFlushDoesNotForceFutureAdmission
+  testEncoderFailureSettlesUnknown
+  testClockBackendAndSleepFailures
+  testOverDeadlineBackendCannotWin
+  testForceFlushTimeout
+  testLateFlushCompletionCannotWin
+  testFirstAdmissionStartsOneWindow
+  testWorkerFatalAndSleepingClose
+  testConcurrentCloseJoinsOnce
+  testBackendCloseFailureRetainsRuntime
+  testOpenFailureRetainsExactOwner
+
+end OpenTelemetry.SDK.Logs.Test.BatchProcessor
+
+def main : IO Unit :=
+  OpenTelemetry.SDK.Logs.Test.BatchProcessor.run
