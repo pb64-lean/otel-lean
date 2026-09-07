@@ -259,6 +259,89 @@ private def testEncoderFailureSettlesUnknown : IO Unit := do
   expectCloseOk (← BatchProcessor.close runtime)
     "encoder-failure close"
 
+private def testNaNValuesDoNotPreventClaim : IO Unit := do
+  let scheduler ← ManualScheduler.create
+  let recorder ← BackendRecorder.create
+  let runtime ← manualRuntime recorder scheduler
+  let nan : Float := 0.0 / 0.0
+  expect (!(nan == nan)) "NaN fixture unexpectedly compares equal to itself"
+  let event := { fixtureEvent with
+    body := some (.double nan)
+    attributes := #[.array "nested" #[.double nan]]
+    scope := { name := "NaN", attributes := #[.double "value" nan] }
+  }
+  expectAccepted (← BatchProcessor.emitApplication runtime event)
+    "NaN event admission"
+  discard <| TestSupport.pumpOne runtime
+  let snapshot ← BatchProcessor.snapshot runtime
+  expectEq snapshot.pending 0 "NaN prevented the exact pending prefix claim"
+  expectEq snapshot.acknowledged 1 "NaN event did not reach the backend"
+  expectEq (← recorder.attempts.get).size 1 "NaN event attempt count"
+  expectCloseOk (← BatchProcessor.close runtime) "NaN runtime close"
+
+private def prepareScheduledBatch (runtime : Runtime) :
+    IO TestSupport.PreparedBatch := do
+  let some prepared ← TestSupport.prepareScheduledBatch runtime
+    | fail "due batch was not selected for encoding"
+  pure prepared
+
+/-- Model interleavings during out-of-lock encoding without timing races. -/
+private def testPreparedBatchTracksExactPrefix : IO Unit := do
+  let countEncoder : Encoder := ⟨fun events => .ok (toString events.length).toUTF8⟩
+
+  let partialScheduler ← ManualScheduler.create
+  let partialRecorder ← BackendRecorder.create
+  let partialRuntime ← manualRuntime partialRecorder partialScheduler countEncoder
+  discard <| BatchProcessor.emitApplication partialRuntime (fixtureEvent "first")
+  partialScheduler.now.set workerWakeMilliseconds
+  let preparedPartial ← prepareScheduledBatch partialRuntime
+  discard <| BatchProcessor.emitApplication partialRuntime (fixtureEvent "second")
+  expect (!(← TestSupport.completePreparedBatch preparedPartial))
+    "partial append claimed bytes that omitted the appended record"
+  expectEq (← BatchProcessor.snapshot partialRuntime).pending 2
+    "rejected partial claim removed pending records"
+  expectEq (← partialRecorder.attempts.get).size 0
+    "rejected partial claim reached the backend"
+  discard <| TestSupport.pumpOne partialRuntime
+  expect ((← partialRecorder.attempts.get).map (·.bytes) == #["2".toUTF8])
+    "partial append retry encoded the wrong prefix"
+  expectCloseOk (← BatchProcessor.close partialRuntime) "partial append close"
+
+  let fullScheduler ← ManualScheduler.create
+  let fullRecorder ← BackendRecorder.create
+  let fullRuntime ← manualRuntime fullRecorder fullScheduler countEncoder
+  for index in List.range maximumBatchSize do
+    discard <| BatchProcessor.emitApplication fullRuntime (fixtureEvent (toString index))
+  let full ← prepareScheduledBatch fullRuntime
+  discard <| BatchProcessor.emitApplication fullRuntime (fixtureEvent "tail")
+  expect (← TestSupport.completePreparedBatch full)
+    "append after a full prefix invalidated unchanged request bytes"
+  let fullSnapshot ← BatchProcessor.snapshot fullRuntime
+  expectEq fullSnapshot.pending 1 "full claim consumed the appended tail"
+  expectEq fullSnapshot.acknowledged maximumBatchSize "full prefix settlement"
+  expect ((← fullRecorder.attempts.get).map (·.bytes) == #["512".toUTF8])
+    "full append changed the encoded prefix"
+  expectCloseOk (← BatchProcessor.close fullRuntime) "full append close"
+
+  let replacementScheduler ← ManualScheduler.create
+  let replacementRecorder ← BackendRecorder.create
+  let replacementRuntime ← manualRuntime replacementRecorder replacementScheduler countEncoder
+  discard <| BatchProcessor.emitApplication replacementRuntime fixtureEvent
+  replacementScheduler.now.set workerWakeMilliseconds
+  let previous ← prepareScheduledBatch replacementRuntime
+  discard <| TestSupport.pumpOne replacementRuntime
+  -- Equal record contents and batch size must not make an old snapshot name a
+  -- newly admitted record after another worker/test pump removed its prefix.
+  discard <| BatchProcessor.emitApplication replacementRuntime fixtureEvent
+  expect (!(← TestSupport.completePreparedBatch previous))
+    "stale request generation claimed an equal replacement event"
+  let replacementSnapshot ← BatchProcessor.snapshot replacementRuntime
+  expectEq replacementSnapshot.pending 1 "stale generation removed replacement"
+  expectEq replacementSnapshot.acknowledged 1 "stale generation settled twice"
+  expectEq (← replacementRecorder.attempts.get).size 1
+    "stale generation dispatched speculative bytes"
+  expectCloseOk (← BatchProcessor.close replacementRuntime) "replacement close"
+
 private def testClockBackendAndSleepFailures : IO Unit := do
   let clockScheduler ← ManualScheduler.create
   -- First admission stamps the batching window and pump observes due work;
@@ -666,6 +749,8 @@ def run : IO Unit := do
   testForceFlushSpansResidualBatch
   testEmptyFlushDoesNotForceFutureAdmission
   testEncoderFailureSettlesUnknown
+  testNaNValuesDoNotPreventClaim
+  testPreparedBatchTracksExactPrefix
   testClockBackendAndSleepFailures
   testOverDeadlineBackendCannotWin
   testForceFlushTimeout

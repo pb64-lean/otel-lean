@@ -1,5 +1,7 @@
 import OpenTelemetry.Logs
 import OtlpProto.logs_service
+import Std.Data.HashMap
+import Std.Data.HashSet
 
 /-!
 # OTLP logs protobuf codec
@@ -132,9 +134,26 @@ mutual
     entry.key.isEmpty || valueHasEmptyKey entry.value
 end
 
-private def hasDuplicateKeys (attributes : Array Attribute) : Bool :=
-  let keys := attributes.toList.map (·.key)
-  keys.eraseDups.length != keys.length
+private def hasDuplicateKeys (attributes : Array Attribute) : Bool := Id.run do
+  -- Most instrumentation has only a handful of attributes. Avoid allocating
+  -- a table there, but keep wide attribute collections expected-linear.
+  if attributes.size ≤ 8 then
+    for hi : i in [:attributes.size] do
+      for hj : j in [:i] do
+        have hj' : j < attributes.size :=
+          Nat.lt_trans hj.upper hi.upper
+        if attributes[i].key == attributes[j].key then
+          return true
+    return false
+  let mut seen : Std.HashSet String := Std.HashSet.emptyWithCapacity attributes.size
+  for entry in attributes do
+    let (duplicate, next) := seen.containsThenInsert entry.key
+    -- Consume the old table before the early return; retaining it here forces
+    -- the native runtime to copy the bucket array on every successful insert.
+    seen := next
+    if duplicate then
+      return true
+  return false
 
 mutual
   private partial def valueHasDuplicateKeys : AttributeValue → Bool
@@ -149,7 +168,7 @@ mutual
 end
 
 private def allZero (bytes : ByteArray) : Bool :=
-  bytes.toList.all (· == 0)
+  bytes.data.all (· == 0)
 
 private def validateAttributes
     (owner : AttributeOwner) (attributes : Array Attribute) : Except Error Unit := do
@@ -199,21 +218,42 @@ private structure ScopeGroup where
   scope : InstrumentationScope
   records : Array ProtoLogRecord
 
-/-- Preserve first-scope and per-scope record order without hash iteration. -/
-private def appendScope
-    (groups : List ScopeGroup) (scope : InstrumentationScope)
-    (record : ProtoLogRecord) : List ScopeGroup :=
-  match groups with
-  | [] => [{ scope, records := #[record] }]
-  | group :: rest =>
-      if group.scope == scope then
-        { group with records := group.records.push record } :: rest
-      else
-        group :: appendScope rest scope record
+-- The index deliberately excludes recursive attributes: scope equality uses
+-- Float equality (including equal signed zero and nonreflexive NaN). Every
+-- candidate still gets the original complete-scope comparison.
+private abbrev ScopeKey := String × String × UInt32 × String
 
-private def scopeLogs (groups : List ScopeGroup) :
+private def scopeKey (scope : InstrumentationScope) : ScopeKey :=
+  (scope.name, scope.version, scope.droppedAttributesCount, scope.schemaUrl)
+
+private structure ScopeGroups where
+  ordered : Array ScopeGroup := #[]
+  index : Std.HashMap ScopeKey (Array Nat) := {}
+
+/-- The index only locates candidates; output always follows first-seen order. -/
+private def appendScope
+    (groups : ScopeGroups) (scope : InstrumentationScope)
+    (record : ProtoLogRecord) : ScopeGroups := Id.run do
+  -- The common single-scope batch avoids hashing on every record.
+  if let some first := groups.ordered[0]? then
+    if first.scope == scope then
+      return { groups with ordered := groups.ordered.modify 0 fun group =>
+        { group with records := group.records.push record } }
+  let key := scopeKey scope
+  let candidates := groups.index[key]?.getD #[]
+  for i in candidates do
+    if let some group := groups.ordered[i]? then
+      if group.scope == scope then
+        return { groups with ordered := groups.ordered.modify i fun group =>
+          { group with records := group.records.push record } }
+  return {
+    ordered := groups.ordered.push { scope, records := #[record] }
+    index := groups.index.insert key (candidates.push groups.ordered.size)
+  }
+
+private def scopeLogs (groups : Array ScopeGroup) :
     Array _root_.opentelemetry.proto.logs.v1.ScopeLogs :=
-  groups.toArray.map fun group => {
+  groups.map fun group => {
     scope := some {
       name := group.scope.name
       version := group.scope.version
@@ -231,7 +271,7 @@ def request (batch : Batch) : Except Error ProtoRequest := do
   if batch.records.size > maximumBatchSize then
     throw (.batchTooLarge batch.records.size)
   validateAttributes .resource batch.resource.attributes
-  let mut groups : List ScopeGroup := []
+  let mut groups : ScopeGroups := {}
   for index in [:batch.records.size] do
     let some event := batch.records[index]?
       | throw .emptyBatch
@@ -242,7 +282,7 @@ def request (batch : Batch) : Except Error ProtoRequest := do
         attributes := batch.resource.attributes.map toProtoAttribute
         dropped_attributes_count := batch.resource.droppedAttributesCount
       }
-      scope_logs := scopeLogs groups
+      scope_logs := scopeLogs groups.ordered
       schema_url := batch.resource.schemaUrl
     }]
   }

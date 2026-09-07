@@ -82,6 +82,13 @@ lake build otel_test
 `lake build otel_test` intentionally exercises the transport-neutral facade;
 Bazel is required for protobuf generation and the optional gRPC exporter.
 
+## Performance
+
+The SDK uses a proved FIFO with constant-time admission and cached counts.
+The native benchmark suite separates queue operations, processor cycles,
+checked OTLP request construction, and protobuf serialization. See the
+[benchmark report and reproduction instructions](lean/Benchmark/README.md).
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).

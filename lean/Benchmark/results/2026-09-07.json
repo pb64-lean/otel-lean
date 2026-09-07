@@ -1,0 +1,3440 @@
+{
+  "timestamp_utc": "2026-09-07T10:08:01.145385+00:00",
+  "platform": "Linux-6.12.70-x86_64-with-glibc2.40",
+  "cpu_affinity": [
+    4
+  ],
+  "binaries": {
+    "baseline": {
+      "sha256": "6a3061e675cd2a60344d36e59f7eb7bd6e84a7db1afbc7cab8dd8baa677ceed3"
+    },
+    "optimized": {
+      "sha256": "836dc653e00a43a370174276f53d0544e87bd4a6eb0b88fc4fcc2e20ad930bc2"
+    }
+  },
+  "samples": 7,
+  "target_seconds": 0.2,
+  "max_seconds": 1.0,
+  "workloads": {
+    "encode-minimal": {
+      "baseline": {
+        "median_ns_per_op": 11081.444375644995,
+        "iqr_ns_per_op": [
+          10719.726453388372,
+          11197.436807705537
+        ],
+        "records_per_second": 90240.94387892418,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 160249069,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 151373379,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 162790204,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 169386122,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 161068794,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 150401463,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 162719284,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 10385.039284485723,
+        "iqr_ns_per_op": [
+          10353.182903336772,
+          11359.110285517716
+        ],
+        "records_per_second": 96292.36564313305,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 150523064,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 164948827,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 150946546,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 168964969,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 150443963,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 165260509,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 0,
+            "scopes": 1,
+            "body_bytes": 0,
+            "iterations": 14535,
+            "elapsed_ns": 149741280,
+            "checksum": 6439005,
+            "fingerprint": 9825756638380343996,
+            "wire_bytes": 206
+          }
+        ]
+      }
+    },
+    "encode-single": {
+      "baseline": {
+        "median_ns_per_op": 23422.89002175095,
+        "iqr_ns_per_op": [
+          23324.136623164763,
+          24966.96207177814
+        ],
+        "records_per_second": 42693.27991001028,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 171768605,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 172298779,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 170781749,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 182795528,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 184518418,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 186828251,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 171376093,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 24297.33618814573,
+        "iqr_ns_per_op": [
+          23771.92393964111,
+          24606.93284393692
+        ],
+        "records_per_second": 41156.77505783056,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 183026950,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 177094365,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 170281177,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 178731205,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 178990246,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 202104569,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "encode",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7356,
+            "elapsed_ns": 172638180,
+            "checksum": 5818596,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          }
+        ]
+      }
+    },
+    "encode-32": {
+      "baseline": {
+        "median_ns_per_op": 622467.2012012012,
+        "iqr_ns_per_op": [
+          620929.024024024,
+          654169.2447447449
+        ],
+        "records_per_second": 51408.331134954984,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 218617243,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 207281578,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 206572704,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 217059474,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 206180931,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 206966026,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 219529408,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 605814.7327327328,
+        "iqr_ns_per_op": [
+          603865.2597597598,
+          614699.3333333334
+        ],
+        "records_per_second": 52821.42917794876,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 207277618,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 202112138,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 200934991,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 201736306,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 200407518,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 201239272,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "encode",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 333,
+            "elapsed_ns": 210696697,
+            "checksum": 4587741,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          }
+        ]
+      }
+    },
+    "encode-512": {
+      "baseline": {
+        "median_ns_per_op": 9904998.954545455,
+        "iqr_ns_per_op": [
+          9816601.886363637,
+          10239533.40909091
+        ],
+        "records_per_second": 51691.07057452445,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 217909977,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 215549404,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 216381079,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 225292900,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 225246570,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 214043265,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 228147996,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 9860817.363636363,
+        "iqr_ns_per_op": [
+          9532136.15909091,
+          9880560.681818182
+        ],
+        "records_per_second": 51922.67345789176,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 210591466,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 216937982,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 217574866,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 217169804,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 208791236,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 222670305,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 22,
+            "elapsed_ns": 208822525,
+            "checksum": 4748700,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      }
+    },
+    "request-512": {
+      "baseline": {
+        "median_ns_per_op": 1196437.894736842,
+        "iqr_ns_per_op": [
+          1159709.5460526315,
+          1265887.1754385964
+        ],
+        "records_per_second": 427936.9637590884,
+        "raw": [
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 288994354,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 288250198,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 290492282,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 264636613,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 261332835,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 272787840,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 264190940,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 883172.4649122807,
+        "iqr_ns_per_op": [
+          877310.5679824562,
+          885696.0942982456
+        ],
+        "records_per_second": 579728.2188262667,
+        "raw": [
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 200203426,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 201363322,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 201925084,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 199191460,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 201952335,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 199850193,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 228,
+            "elapsed_ns": 203327662,
+            "checksum": 8756127740456281088,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      }
+    },
+    "wire-512": {
+      "baseline": {
+        "median_ns_per_op": 8763255.304347826,
+        "iqr_ns_per_op": [
+          8657647.717391305,
+          8985265.695652174
+        ],
+        "records_per_second": 58425.77697650494,
+        "raw": [
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 199005997,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 199245798,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 206224299,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 201554872,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 207097923,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 198850286,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 210730373,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 8927462.739130436,
+        "iqr_ns_per_op": [
+          8715447.173913043,
+          9015220.456521738
+        ],
+        "records_per_second": 57351.12147327433,
+        "raw": [
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 207255945,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 205331643,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 200749667,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 207444196,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 198856926,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 200160903,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "wire",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 23,
+            "elapsed_ns": 207896468,
+            "checksum": 4964550,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      }
+    },
+    "encode-wide": {
+      "baseline": {
+        "median_ns_per_op": 142958251.0,
+        "iqr_ns_per_op": [
+          142368419.5,
+          144288087.75
+        ],
+        "records_per_second": 3581.465192939441,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 285916502,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 285064667,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 284061081,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 286795185,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 284409011,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 290357166,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 292464996,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 117172884.0,
+        "iqr_ns_per_op": [
+          116606888.0,
+          117544522.75
+        ],
+        "records_per_second": 4369.611658615487,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 234345768,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 233057711,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 232166825,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 233369841,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 235323392,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 241091864,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 2,
+            "elapsed_ns": 234854699,
+            "checksum": 3925532,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          }
+        ]
+      }
+    },
+    "request-wide": {
+      "baseline": {
+        "median_ns_per_op": 38829389.0625,
+        "iqr_ns_per_op": [
+          38095189.8125,
+          40543734.53125
+        ],
+        "records_per_second": 13185.8886364625,
+        "raw": [
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 664098783,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 593524460,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 650348453,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 647051052,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 621270225,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 615030028,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 604016046,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 12714783.0,
+        "iqr_ns_per_op": [
+          12549895.8125,
+          12791511.59375
+        ],
+        "records_per_second": 40268.087941414335,
+        "raw": [
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 200551182,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 203775291,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 196274098,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 203436528,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 201045484,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 205553080,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 128,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 210569427,
+            "checksum": 2879854727681544192,
+            "fingerprint": 8179321308780339013,
+            "wire_bytes": 1962622
+          }
+        ]
+      }
+    },
+    "encode-scopes": {
+      "baseline": {
+        "median_ns_per_op": 12340546.421052631,
+        "iqr_ns_per_op": [
+          12301990.210526315,
+          12613953.789473685
+        ],
+        "records_per_second": 41489.248735902176,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 233446498,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 244060577,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 232774053,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 234029130,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 235269667,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 244912682,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 234470382,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 11281547.263157895,
+        "iqr_ns_per_op": [
+          11243657.842105264,
+          11313260.368421052
+        ],
+        "records_per_second": 45383.8456779804,
+        "raw": [
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 205780460,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 215461515,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 213927006,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 215916767,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 214442379,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 213331992,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 19,
+            "elapsed_ns": 214349398,
+            "checksum": 4672955,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          }
+        ]
+      }
+    },
+    "request-scopes": {
+      "baseline": {
+        "median_ns_per_op": 2904541.798657718,
+        "iqr_ns_per_op": [
+          2886752.063758389,
+          3041903.7147651007
+        ],
+        "records_per_second": 176275.65223423936,
+        "raw": [
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 430056643,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 453117604,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 432776728,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 430195472,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 487864969,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 453369703,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 428163569,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 1348515.7718120806,
+        "iqr_ns_per_op": [
+          1346123.7483221476,
+          1354346.177852349
+        ],
+        "records_per_second": 379676.6865484971,
+        "raw": [
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 204602393,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 202123328,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 199687573,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 200696629,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 200448248,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 200928850,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          },
+          {
+            "mode": "request",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 512,
+            "body_bytes": 128,
+            "iterations": 149,
+            "elapsed_ns": 201471833,
+            "checksum": 4913138563995133184,
+            "fingerprint": 17136005700711823655,
+            "wire_bytes": 245718
+          }
+        ]
+      }
+    },
+    "kernel-32": {
+      "baseline": {
+        "median_ns_per_op": 10827.744864341084,
+        "iqr_ns_per_op": [
+          10810.32034883721,
+          10915.444476744186
+        ],
+        "records_per_second": 2955370.7074670107,
+        "raw": [
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 335005830,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 341890579,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 335226981,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 337537614,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 338346708,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 334369206,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 334016853,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 4208.425968992248,
+        "iqr_ns_per_op": [
+          4204.929844961241,
+          4212.999983850129
+        ],
+        "records_per_second": 7603793.0180491535,
+        "raw": [
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 131804448,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 130126138,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 130368379,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 130196498,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 130292868,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 130500580,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "kernel",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 30960,
+            "elapsed_ns": 130172758,
+            "checksum": 990720,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          }
+        ]
+      }
+    },
+    "kernel-512": {
+      "baseline": {
+        "median_ns_per_op": 2504090.332493703,
+        "iqr_ns_per_op": [
+          2499119.507556675,
+          2505090.0780856423
+        ],
+        "records_per_second": 204465.46730210164,
+        "raw": [
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 992103993,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 994123862,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 1001591293,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 994768053,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 994273469,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 992196896,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 990413684,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 67708.97229219144,
+        "iqr_ns_per_op": [
+          67641.51637279597,
+          68084.98236775819
+        ],
+        "records_per_second": 7561774.793900492,
+        "raw": [
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 26880462,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 26839362,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 26968543,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 26868002,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 28223789,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 27090933,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 397,
+            "elapsed_ns": 26782722,
+            "checksum": 203264,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      }
+    },
+    "kernel-2048": {
+      "baseline": {
+        "median_ns_per_op": 47826524.76190476,
+        "iqr_ns_per_op": [
+          46999478.73809524,
+          47891803.33333333
+        ],
+        "records_per_second": 42821.426189663114,
+        "raw": [
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 1004889254,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 1004357020,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 968482896,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 972439087,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 1001539020,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 1006566486,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 1007082068,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 274585.38095238095,
+        "iqr_ns_per_op": [
+          274063.6904761905,
+          275908.0
+        ],
+        "records_per_second": 7458517.976800693,
+        "raw": [
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 5768053,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 5820083,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 5766293,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 5755383,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 5755292,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 5735022,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "kernel",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 5823563,
+            "checksum": 43008,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      }
+    },
+    "saturated-drop": {
+      "baseline": {
+        "median_ns_per_op": 9069.082964443809,
+        "iqr_ns_per_op": [
+          9052.474368127945,
+          9071.345637583892
+        ],
+        "records_per_second": 110264.7317177044,
+        "raw": [
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 63819690,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 62962465,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 63377378,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 63411578,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 63510788,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 63539098,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 63514169,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 132.61116664286735,
+        "iqr_ns_per_op": [
+          130.23846922747396,
+          132.89518777666714
+        ],
+        "records_per_second": 7540843.092747093,
+        "raw": [
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 935055,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 928676,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 930835,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 904745,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 904185,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 930495,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          },
+          {
+            "mode": "drop",
+            "records": 1,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 7003,
+            "elapsed_ns": 919375,
+            "checksum": 7003,
+            "fingerprint": 15353025268000347339,
+            "wire_bytes": 545
+          }
+        ]
+      }
+    },
+    "runtime-32": {
+      "baseline": {
+        "median_ns_per_op": 19669.98534236058,
+        "iqr_ns_per_op": [
+          19646.000802680253,
+          28592.44482445732
+        ],
+        "records_per_second": 1626844.1202691668,
+        "raw": [
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 407951803,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 281202187,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 281734320,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 411336111,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 276684371,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 281811880,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 420700783,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 14314.311928526558,
+        "iqr_ns_per_op": [
+          9924.94464996161,
+          14704.287952816361
+        ],
+        "records_per_second": 2235524.84812268,
+        "raw": [
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 143027397,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 212103397,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 140926116,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 215265465,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 209233270,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 205081147,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          },
+          {
+            "mode": "runtime",
+            "records": 32,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 14327,
+            "elapsed_ns": 141361967,
+            "checksum": 472791,
+            "fingerprint": 2066429708952499993,
+            "wire_bytes": 13596
+          }
+        ]
+      }
+    },
+    "runtime-512": {
+      "baseline": {
+        "median_ns_per_op": 5507441.419475655,
+        "iqr_ns_per_op": [
+          4369679.968164794,
+          5517850.27340824
+        ],
+        "records_per_second": 92965.12863295163,
+        "raw": [
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 1456934286,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 1470486859,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 1475647205,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 876474817,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 874154713,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 1470884841,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 1482697864,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 234792.18352059924,
+        "iqr_ns_per_op": [
+          230938.2097378277,
+          237792.42509363295
+        ],
+        "records_per_second": 2180651.810136091,
+        "raw": [
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 39345922,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 72939511,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 63675619,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 62689513,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 63305536,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 61566716,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 267,
+            "elapsed_ns": 61754288,
+            "checksum": 136971,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      }
+    },
+    "runtime-2048": {
+      "baseline": {
+        "median_ns_per_op": 61974946.0625,
+        "iqr_ns_per_op": [
+          61771034.4375,
+          79175682.96875
+        ],
+        "records_per_second": 33045.61165627557,
+        "raw": [
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 989465157,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 991599137,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 995937441,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 1537684414,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 1539413351,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 986662033,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 987207945,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 712457.75,
+        "iqr_ns_per_op": [
+          708134.59375,
+          752026.75
+        ],
+        "records_per_second": 2874556.421064968,
+        "raw": [
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 11578475,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 17045855,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 11399324,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 11327053,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 11333254,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 12486381,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime",
+            "records": 2048,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 16,
+            "elapsed_ns": 11304844,
+            "checksum": 32832,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      }
+    },
+    "runtime-encode-512": {
+      "baseline": {
+        "median_ns_per_op": 13057603.714285715,
+        "iqr_ns_per_op": [
+          13008643.761904761,
+          13293607.238095239
+        ],
+        "records_per_second": 39210.86986579664,
+        "raw": [
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 272612391,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 272775622,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 279939812,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 273587416,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 278391692,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 329249167,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 274209678,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      },
+      "optimized": {
+        "median_ns_per_op": 9790110.666666666,
+        "iqr_ns_per_op": [
+          9757785.023809524,
+          9918881.857142858
+        ],
+        "records_per_second": 52297.67235862366,
+        "raw": [
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 204252397,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 203166700,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 208180669,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 205574574,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 205592324,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 208412369,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          },
+          {
+            "mode": "runtime-encode",
+            "records": 512,
+            "attributes": 8,
+            "scopes": 1,
+            "body_bytes": 128,
+            "iterations": 21,
+            "elapsed_ns": 210663912,
+            "checksum": 10773,
+            "fingerprint": 15662400681084671321,
+            "wire_bytes": 215678
+          }
+        ]
+      }
+    }
+  }
+}

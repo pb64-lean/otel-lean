@@ -198,9 +198,16 @@ instance : Repr OpenFailure where
 
 /-! ## Atomic kernel interpretation -/
 
+private structure EncodingSnapshot where
+  records : List LogEvent
+  /-- Every successful prefix removal advances this monotone allocator. -/
+  requestGeneration : Nat
+  recordCount : Nat
+  observedAt : Nat
+
 private inductive Work where
   | wait (wake : Std.CancellationToken) (remainingMilliseconds : Nat)
-  | encode (records : List LogEvent) (observedAt : Nat)
+  | encode (batch : EncodingSnapshot)
   | progress
   | dispatch (value : Dispatch)
   | stopped
@@ -243,8 +250,8 @@ private def nextWork (shared : Shared) : IO Work :=
         set transition.state
         pure .progress
     | none =>
-        let pending := state.pendingBatch
-        if pending.isEmpty then
+        let pendingCount := state.pendingCount
+        if pendingCount == 0 then
           shared.batchOpenedAt.set none
           match state.phase with
           | .open =>
@@ -264,7 +271,7 @@ private def nextWork (shared : Shared) : IO Work :=
             | none => false
             | some cutoff => decide (state.clearedCount < cutoff)
           let immediate := state.phase == Phase.draining ||
-            maximumBatchSize ≤ state.pendingCount || forcePartial
+            maximumBatchSize ≤ pendingCount || forcePartial
           let now ← shared.scheduler.monotonicMilliseconds
           let due ← if immediate then
             pure true
@@ -280,20 +287,30 @@ private def nextWork (shared : Shared) : IO Work :=
             pure (.wait (← shared.wake.get)
               (workerWakeMilliseconds - (now - openedAt)))
           else
-            pure (.encode pending now)
+            pure (.encode {
+              records := state.pendingBatch
+              requestGeneration := state.nextRequest
+              recordCount := min maximumBatchSize pendingCount
+              observedAt := now
+            })
 
 /--
 Encode outside the admission mutex, then claim only if the authoritative prefix
-is unchanged. Concurrent emit appends may enlarge a partial prefix; that case
+has the same identity and size. Every pending prefix removal advances
+`nextRequest`; concurrent admissions can only append. Checking that generation
+and the bounded prefix count therefore identifies the exact records without
+traversing their contents (whose floating-point values need not equal themselves).
+Concurrent emit appends may enlarge a partial prefix; that case
 simply discards the speculative bytes and retries, while a full 512-prefix is
 stable. Encoder failure claims the exact stable prefix and settles it unknown.
 -/
 private def encodeAndClaim
-    (shared : Shared) (records : List LogEvent) (observedAt : Nat) : IO Work := do
-  let encoded := shared.encoder.encode records
+    (shared : Shared) (batch : EncodingSnapshot) : IO Work := do
+  let encoded := shared.encoder.encode batch.records
   shared.kernel.atomically do
     let state ← get
-    if state.inFlight?.isSome || state.pendingBatch != records then
+    if state.inFlight?.isSome || state.nextRequest != batch.requestGeneration ||
+        min maximumBatchSize state.pendingCount != batch.recordCount then
       pure .progress
     else
       let nextWake ← Std.CancellationToken.new
@@ -308,7 +325,7 @@ private def encodeAndClaim
           if claimed.state.pendingCount == 0 then
             shared.batchOpenedAt.set none
           else
-            shared.batchOpenedAt.set (some observedAt)
+            shared.batchOpenedAt.set (some batch.observedAt)
           pure (.dispatch dispatch)
       | .error (), .send dispatch =>
           let settled := step claimed.state
@@ -318,7 +335,7 @@ private def encodeAndClaim
           if settled.state.pendingCount == 0 then
             shared.batchOpenedAt.set none
           else
-            shared.batchOpenedAt.set (some observedAt)
+            shared.batchOpenedAt.set (some batch.observedAt)
           pure .progress
       | _, _ => pure .progress
 
@@ -410,8 +427,8 @@ private partial def workerLoop (shared : Shared) : IO Unit := do
   match ← nextWork shared with
   | .stopped => pure ()
   | .progress => workerLoop shared
-  | .encode records observedAt =>
-      match ← encodeAndClaim shared records observedAt with
+  | .encode batch =>
+      match ← encodeAndClaim shared batch with
       | .dispatch dispatch => processDispatch shared dispatch
       | _ => pure ()
       workerLoop shared
@@ -810,8 +827,8 @@ def createManual
 
 private def pumpSelectedOne (runtime : Runtime) : IO Bool := do
   match ← nextWork runtime.shared with
-  | .encode records observedAt =>
-      match ← encodeAndClaim runtime.shared records observedAt with
+  | .encode batch =>
+      match ← encodeAndClaim runtime.shared batch with
       | .dispatch dispatch =>
           processDispatch runtime.shared dispatch
           pure true
@@ -821,6 +838,26 @@ private def pumpSelectedOne (runtime : Runtime) : IO Bool := do
       pure true
   | .progress => pure true
   | .wait .. | .stopped => pure false
+
+/-- An opaque snapshot bound to its exact runtime for deterministic race tests. -/
+structure PreparedBatch where
+  private mk ::
+  private runtime : Runtime
+  private batch : EncodingSnapshot
+
+/-- Pause a naturally due batch between selection and out-of-lock encoding. -/
+def prepareScheduledBatch (runtime : Runtime) : IO (Option PreparedBatch) := do
+  match ← nextWork runtime.shared with
+  | .encode batch => pure (some (.mk runtime batch))
+  | _ => pure none
+
+/-- Encode and attempt the prepared claim; true means a request was dispatched. -/
+def completePreparedBatch (prepared : PreparedBatch) : IO Bool := do
+  match ← encodeAndClaim prepared.runtime.shared prepared.batch with
+  | .dispatch dispatch =>
+      processDispatch prepared.runtime.shared dispatch
+      pure true
+  | _ => pure false
 
 /-- Process one naturally due batch without changing its scheduling state. -/
 def pumpScheduledOne (runtime : Runtime) : IO Bool :=

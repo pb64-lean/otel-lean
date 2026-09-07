@@ -21,9 +21,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A complete deterministic OTLP logs protobuf codec and optional managed-channel
   gRPC exporter.
 - Pure kernel, processor, codec, and exporter-focused test suites.
+- A reproducible native performance suite with raw before/after samples and
+  differential codec and FIFO regression coverage.
 
 ### Changed
 
 - The production logs implementation formerly embedded in `lean-peira-core`
   is now owned by this standalone package; Peira supplies only its application
   context adapter.
+- Pending records use a two-list FIFO with proved cached sizes, removing
+  queue-length-dependent admission and drop costs.
+- OTLP encoding uses a small-collection scan or hash set for duplicate keys,
+  allocation-free trace/span zero checks, and an ordered scope index.
+- Batch claims use request generation and prefix size instead of comparing
+  event payloads; waiting for a batch no longer materializes its records.
+
+### Fixed
+
+- NaN values in bodies or attributes no longer prevent a batch from being
+  claimed and exported.

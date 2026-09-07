@@ -90,6 +90,8 @@ deriving BEq
 structure Batch where
   private mk ::
   records : List Record
+  private cachedSize : Nat
+  private sizeExact : cachedSize = records.length
   private nonempty : records ≠ []
   private bounded : records.length ≤ maximumBatchSize
 
@@ -98,18 +100,21 @@ namespace Batch
 private def ofList? (records : List Record) : Option Batch :=
   if nonempty : records ≠ [] then
     if bounded : records.length ≤ maximumBatchSize then
-      some (.mk records nonempty bounded)
+      some (.mk records records.length rfl nonempty bounded)
     else none
   else none
 
-def size (batch : Batch) : Nat := batch.records.length
+def size (batch : Batch) : Nat := batch.cachedSize
+
+@[simp] theorem size_eq_length (batch : Batch) :
+    batch.size = batch.records.length := batch.sizeExact
 
 theorem size_positive (batch : Batch) : 0 < batch.size := by
-  simp only [size, List.length_pos_iff]
+  simp only [size_eq_length, List.length_pos_iff]
   exact batch.nonempty
 
-theorem size_bounded (batch : Batch) : batch.size ≤ maximumBatchSize :=
-  batch.bounded
+theorem size_bounded (batch : Batch) : batch.size ≤ maximumBatchSize := by
+  simpa only [size_eq_length] using batch.bounded
 
 theorem records_of_ofList?
     (records : List Record) (batch : Batch)
@@ -239,21 +244,120 @@ private def inFlightCount : Option InFlight → Nat
   | none => 0
   | some flight => flight.request.batch.size
 
+/-- A FIFO with constant-time admission and proof-checked cached lengths. -/
+private structure PendingQueue where
+  front : List Record
+  back : List Record
+  frontSize : Nat
+  backSize : Nat
+  frontExact : front.length = frontSize
+  backExact : back.length = backSize
+
+namespace PendingQueue
+
+def empty : PendingQueue := ⟨[], [], 0, 0, rfl, rfl⟩
+
+def toList (queue : PendingQueue) : List Record :=
+  queue.front ++ queue.back.reverse
+
+def size (queue : PendingQueue) : Nat := queue.frontSize + queue.backSize
+
+theorem length_toList (queue : PendingQueue) : queue.toList.length = queue.size := by
+  simp [toList, size, queue.frontExact, queue.backExact]
+
+def enqueue (queue : PendingQueue) (record : Record) : PendingQueue :=
+  ⟨queue.front, record :: queue.back, queue.frontSize, queue.backSize + 1,
+    queue.frontExact, by simp [queue.backExact]⟩
+
+theorem toList_enqueue (queue : PendingQueue) (record : Record) :
+    (queue.enqueue record).toList = queue.toList ++ [record] := by
+  simp [enqueue, toList, List.append_assoc]
+
+def take (queue : PendingQueue) (count : Nat) : List Record :=
+  if count ≤ queue.frontSize then
+    queue.front.take count
+  else
+    queue.front ++ queue.back.reverse.take (count - queue.frontSize)
+
+theorem take_eq (queue : PendingQueue) (count : Nat) :
+    queue.take count = queue.toList.take count := by
+  unfold take toList
+  split
+  · rename_i inside
+    exact (List.take_append_of_le_length (queue.frontExact ▸ inside)).symm
+  · rename_i crosses
+    have frontLength := queue.frontExact
+    rw [List.take_append,
+      List.take_of_length_le (l := queue.front) (by omega), queue.frontExact]
+
+def drop (queue : PendingQueue) (count : Nat) : PendingQueue :=
+  if count ≤ queue.frontSize then
+    ⟨queue.front.drop count, queue.back, queue.frontSize - count, queue.backSize,
+      by simp [queue.frontExact], queue.backExact⟩
+  else
+    ⟨queue.back.reverse.drop (count - queue.frontSize), [],
+      queue.backSize - (count - queue.frontSize), 0,
+      by simp [queue.backExact], rfl⟩
+
+theorem toList_drop (queue : PendingQueue) (count : Nat) :
+    (queue.drop count).toList = queue.toList.drop count := by
+  unfold drop
+  split
+  · rename_i inside
+    simpa only [toList] using
+      (List.drop_append_of_le_length (queue.frontExact ▸ inside)).symm
+  · rename_i crosses
+    simp only [toList, List.reverse_nil, List.append_nil]
+    have frontLength := queue.frontExact
+    rw [List.drop_append, List.drop_eq_nil_of_le (as := queue.front) (by omega), List.nil_append,
+      queue.frontExact]
+
+theorem size_drop (queue : PendingQueue) (count : Nat) :
+    (queue.drop count).size = queue.size - count := by
+  rw [← length_toList, toList_drop, List.length_drop, length_toList]
+
+theorem eq_empty_of_size_zero (queue : PendingQueue) (zero : queue.size = 0) :
+    queue = empty := by
+  rcases queue with ⟨front, back, frontSize, backSize, frontExact, backExact⟩
+  simp only [size] at zero
+  have frontZero : frontSize = 0 := by omega
+  have backZero : backSize = 0 := by omega
+  have frontNil : front = [] := List.length_eq_zero_iff.mp (by omega)
+  have backNil : back = [] := List.length_eq_zero_iff.mp (by omega)
+  subst front back
+  subst frontSize backSize
+  rfl
+
+end PendingQueue
+
 /-- Resident records are pending plus the exact request being attempted. -/
 structure Buffer where
   private mk ::
-  pending : List Record
+  private queue : PendingQueue
   inFlight : Option InFlight
-  private bounded : pending.length ≤ queueCapacity
+  private bounded : queue.size ≤ queueCapacity
 
 namespace Buffer
 
-def empty : Buffer := .mk [] none (by decide)
+def empty : Buffer := .mk .empty none (by decide)
+
+/-- FIFO observation; admission and counters do not materialize this list. -/
+def pending (buffer : Buffer) : List Record := buffer.queue.toList
 
 def residentCount (buffer : Buffer) : Nat :=
-  buffer.pending.length + inFlightCount buffer.inFlight
+  buffer.queue.size + inFlightCount buffer.inFlight
 
-def pendingCount (buffer : Buffer) : Nat := buffer.pending.length
+def pendingCount (buffer : Buffer) : Nat := buffer.queue.size
+
+theorem pending_length (buffer : Buffer) :
+    buffer.pending.length = buffer.pendingCount := buffer.queue.length_toList
+
+private def batchRecords (buffer : Buffer) : List Record :=
+  buffer.queue.take maximumBatchSize
+
+private theorem batchRecords_eq (buffer : Buffer) :
+    buffer.batchRecords = buffer.pending.take maximumBatchSize :=
+  buffer.queue.take_eq maximumBatchSize
 
 def inFlightSize (buffer : Buffer) : Nat := inFlightCount buffer.inFlight
 
@@ -275,26 +379,38 @@ theorem pending_bounded (buffer : Buffer) :
 
 private def enqueue (buffer : Buffer) (record : Record) : Option Buffer :=
   if capacity : buffer.pendingCount < queueCapacity then
-    some (.mk (buffer.pending ++ [record]) buffer.inFlight (by
+    some (.mk (buffer.queue.enqueue record) buffer.inFlight (by
       have bounded := Nat.succ_le_of_lt capacity
-      simp only [pendingCount] at bounded
-      simp only [List.length_append, List.length_singleton]
+      simp only [pendingCount, PendingQueue.size] at bounded
+      simp only [PendingQueue.enqueue, PendingQueue.size]
       omega))
   else none
 
 private def startFlight (buffer : Buffer) (flight : InFlight) : Buffer :=
-  .mk (buffer.pending.drop maximumBatchSize) (some flight) (by
-    have shortened : (buffer.pending.drop maximumBatchSize).length ≤
-        buffer.pending.length := by
-      simp only [List.length_drop]
-      omega
-    exact Nat.le_trans shortened buffer.bounded)
+  .mk (buffer.queue.drop maximumBatchSize) (some flight) (by
+    rw [PendingQueue.size_drop]
+    exact Nat.le_trans (Nat.sub_le ..) buffer.bounded)
 
 private def replaceFlight (buffer : Buffer) (flight : InFlight) : Buffer :=
-  .mk buffer.pending (some flight) buffer.bounded
+  .mk buffer.queue (some flight) buffer.bounded
 
 private def clearFlight (buffer : Buffer) : Buffer :=
-  .mk buffer.pending none buffer.bounded
+  .mk buffer.queue none buffer.bounded
+
+theorem enqueue_preserves_fifo
+    (buffer next : Buffer) (record : Record)
+    (enqueued : buffer.enqueue record = some next) :
+    next.pending = buffer.pending ++ [record] := by
+  unfold enqueue at enqueued
+  split at enqueued
+  · injection enqueued with equality
+    subst next
+    exact PendingQueue.toList_enqueue buffer.queue record
+  · simp_all
+
+theorem start_flight_drops_exact_prefix (buffer : Buffer) (flight : InFlight) :
+    (buffer.startFlight flight).pending = buffer.pending.drop maximumBatchSize :=
+  PendingQueue.toList_drop buffer.queue maximumBatchSize
 
 theorem enqueue_preserves_inflight_and_adds_one
     (buffer next : Buffer) (record : Record)
@@ -305,7 +421,7 @@ theorem enqueue_preserves_inflight_and_adds_one
   split at enqueued
   · injection enqueued with equality
     subst next
-    simp [residentCount] <;> omega
+    simp [residentCount, PendingQueue.enqueue, PendingQueue.size] <;> omega
   · simp_all
 
 theorem start_flight_preserves_resident
@@ -315,7 +431,9 @@ theorem start_flight_preserves_resident
       buffer.pending.take maximumBatchSize) :
     (buffer.startFlight flight).residentCount = buffer.residentCount := by
   simp only [startFlight, residentCount, inFlightCount, idle, records,
-    Batch.size, List.length_drop, List.length_take]
+    Batch.size_eq_length, List.length_take, PendingQueue.size_drop]
+  have length := buffer.pending_length
+  simp only [pendingCount] at length
   omega
 
 theorem retry_flight_preserves_resident
@@ -537,15 +655,16 @@ def worker? (state : State) : Option WorkerOwner := state.lifecycle.worker?
 def channel? (state : State) : Option ChannelOwner := state.lifecycle.channel?
 
 /--
-Authoritative FIFO prefix the runtime encodes while holding the state mutex,
-immediately before applying `startBatch` with those exact request bytes.
+Authoritative FIFO prefix the runtime snapshots under its state mutex and
+encodes outside it. The worker revalidates its request generation and prefix
+size before applying `startBatch` with those exact request bytes.
 -/
 def pendingBatch (state : State) : List LogEvent :=
-  (state.buffer.pending.take maximumBatchSize).map (·.event)
+  state.buffer.batchRecords.map (·.event)
 
 theorem pending_batch_bounded (state : State) :
     state.pendingBatch.length ≤ maximumBatchSize := by
-  simp [pendingBatch, List.length_take, Nat.min_le_left]
+  simp [pendingBatch, Buffer.batchRecords_eq, List.length_take, Nat.min_le_left]
 
 def clearedCount (state : State) : Nat := state.accounting.cleared
 
@@ -741,10 +860,10 @@ private def startBatch (state : State) (bytes : ByteArray) : Transition :=
   else match state.buffer.inFlight with
     | some _ => unchanged state (.rejected .requestBusy)
     | none =>
-        if state.buffer.pending.isEmpty then
+        if state.pendingCount == 0 then
           unchanged state (.rejected .queueEmpty)
         else
-          let records := state.buffer.pending.take maximumBatchSize
+          let records := state.buffer.batchRecords
           match Batch.ofList? records with
           | none => unchanged state (.rejected .invalidState)
           | some batch =>
@@ -870,14 +989,16 @@ private theorem start_batch_preserves_admitted
   all_goals simp_all [unchanged]
   all_goals
     cases created : Batch.ofList?
-        (state.buffer.pending.take maximumBatchSize) with
+        state.buffer.batchRecords with
     | none => rfl
     | some batch =>
         have batchRecords := Batch.records_of_ofList? _ batch created
         simp only [State.admittedCount, State.clearedCount,
           State.residentCount, Buffer.startFlight, Buffer.residentCount,
-          inFlightCount, Batch.size, List.length_drop, List.length_take,
-          batchRecords]
+          inFlightCount, Batch.size_eq_length, batchRecords,
+          Buffer.batchRecords_eq, List.length_take, PendingQueue.size_drop]
+        have length := state.buffer.pending_length
+        simp only [Buffer.pendingCount] at length
         simp_all
         omega
 
@@ -1026,7 +1147,7 @@ private theorem finish_close_preserves_admitted (state : State) :
   repeat' split
   all_goals simp_all [unchanged, State.admittedCount, State.clearedCount,
     State.residentCount, Buffer.empty, Buffer.residentCount,
-    inFlightCount]
+    inFlightCount, PendingQueue.empty, PendingQueue.size]
 
 def step (state : State) : Event → Transition
   | .emit source event => emit state source event
@@ -1200,7 +1321,7 @@ theorem clean_closed_absorbs_every_step
     (step state event).state = state := by
   rcases state with ⟨lifecycle, buffer, nextRequest, nextFlush, accounting⟩
   cases lifecycle <;> simp_all [State.phase, Lifecycle.phase]
-  rcases buffer with ⟨pending, inFlight, bounded⟩
+  rcases buffer with ⟨queue, inFlight, bounded⟩
   simp only [State.residentCount, Buffer.residentCount] at clean
   cases inFlight with
   | some flight =>
@@ -1209,18 +1330,17 @@ theorem clean_closed_absorbs_every_step
       omega
   | none =>
       simp only [inFlightCount, Nat.add_zero] at clean
-      cases pending with
-      | cons head tail => simp at clean
-      | nil =>
-          cases event with
-          | emit source logEvent => cases source <;> rfl
-          | startBatch bytes => rfl
-          | delivery requestId outcome => rfl
-          | forceFlush => rfl
-          | beginClose => rfl
-          | workerStopped owner => rfl
-          | channelClosed owner => rfl
-          | finishClose => rfl
+      have queueEmpty := PendingQueue.eq_empty_of_size_zero queue clean
+      subst queue
+      cases event with
+      | emit source logEvent => cases source <;> rfl
+      | startBatch bytes => rfl
+      | delivery requestId outcome => rfl
+      | forceFlush => rfl
+      | beginClose => rfl
+      | workerStopped owner => rfl
+      | channelClosed owner => rfl
+      | finishClose => rfl
 
 theorem repeated_close_joins_same_cutoff
     (state : State) (draining : state.phase = .draining) :
@@ -1247,7 +1367,7 @@ theorem finish_close_is_clean
       subst closed
       simp [State.phase, State.residentCount, State.worker?, State.channel?,
         Buffer.empty, Buffer.residentCount, inFlightCount, Lifecycle.phase,
-        Lifecycle.worker?, Lifecycle.channel?]
+        Lifecycle.worker?, Lifecycle.channel?, PendingQueue.empty, PendingQueue.size]
     · simp [unchanged] at finished
 
 end OpenTelemetry.SDK.Logs.Batch

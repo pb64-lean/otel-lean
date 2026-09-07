@@ -1,0 +1,19 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary")
+
+# The checked-in report and raw samples are intentional benchmark evidence.
+exports_files([
+    "README.md",
+    "results/2026-09-07.json",
+    "run.py",
+])
+
+lean_binary(
+    name = "logs_benchmark",
+    srcs = ["Logs.lean"],
+    strip_module_prefix = "lean",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//lean/OpenTelemetry/Export/Otlp:logs",
+        "//lean/OpenTelemetry/SDK/Logs:batch_processor",
+    ],
+)

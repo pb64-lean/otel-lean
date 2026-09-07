@@ -246,6 +246,81 @@ private def testDiagnosticsRenderingAndClose : IO Unit := do
   | .rejected .notAccepting => pure ()
   | _ => fail "closed state admitted a record"
 
+private structure QueueModel where
+  pending : List (Nat × Nat) := []
+  admitted : Nat := 0
+  offered : Nat := 0
+  dropped : Nat := 0
+
+private def checkQueueModel (state : State) (model : QueueModel) : IO Unit := do
+  expectEq state.pendingCount model.pending.length "FIFO pending count"
+  expectEq state.admittedCount model.admitted "FIFO admitted count"
+  expectEq state.offeredCount model.offered "FIFO offered count"
+  expectEq state.accounting.dropped model.dropped "FIFO drop count"
+  expectEq (state.pendingBatch.map (·.timeUnixNano.toNat))
+    ((model.pending.take maximumBatchSize).map Prod.snd) "FIFO pending prefix"
+
+private def admitAgainstModel (initial : State) (reference : QueueModel) (count : Nat) :
+    IO (State × QueueModel) := do
+  let mut state := initial
+  let mut model := reference
+  for _ in [:count] do
+    let next := step state (.emit .application (event model.offered))
+    if model.pending.length < queueCapacity then
+      match next.decision with
+      | .accepted recordId => expectEq recordId.value model.admitted "FIFO record ID"
+      | _ => fail "FIFO model expected admission"
+      model := { model with
+        pending := model.pending ++ [(model.admitted, model.offered + 1)]
+        admitted := model.admitted + 1
+        offered := model.offered + 1 }
+    else
+      match next.decision with
+      | .dropped => pure ()
+      | _ => fail "FIFO model expected drop-new"
+      model := { model with offered := model.offered + 1, dropped := model.dropped + 1 }
+    state := next.state
+  checkQueueModel state model
+  pure (state, model)
+
+private def checkFlightModel (state : State) (expected : List (Nat × Nat)) : IO Unit := do
+  let some flight := state.inFlight? | fail "FIFO model lost in-flight batch"
+  expectEq (flight.request.batch.records.map fun record =>
+    (record.id.value, record.event.timeUnixNano.toNat)) expected "FIFO dispatched prefix"
+  expectEq flight.request.batch.size expected.length "FIFO cached batch size"
+
+/-- Exercise both queue lists, partial crossovers, saturation, and retained states. -/
+private def testFifoRefinement : IO Unit := do
+  let mut state := State.initial
+  let mut model : QueueModel := {}
+  for count in [1, 511, 513, 2048, 37, 512, 2049, 7, 1025, 3, 511, 4096] do
+    (state, model) ← admitAgainstModel state model count
+    let retained := state
+    let expected := model.pending.take maximumBatchSize
+    let started := step state (.startBatch "fifo".toUTF8)
+    let dispatch ← sent started "FIFO model export"
+    state := started.state
+    model := { model with pending := model.pending.drop maximumBatchSize }
+    checkFlightModel state expected
+    checkQueueModel state model
+    -- Enqueue into the reverse list while an older front and request are live.
+    (state, model) ← admitAgainstModel state model (count % 5 * 101 + 1)
+    checkFlightModel state expected
+    expectEq (retained.pendingBatch.map (·.timeUnixNano.toNat))
+      (expected.map Prod.snd) "FIFO retained state was mutated"
+    state := (step state (.delivery dispatch.requestId .success)).state
+    checkQueueModel state model
+  while !model.pending.isEmpty do
+    let expected := model.pending.take maximumBatchSize
+    let started := step state (.startBatch "fifo-drain".toUTF8)
+    let dispatch ← sent started "FIFO model final drain"
+    checkFlightModel started.state expected
+    state := (step started.state (.delivery dispatch.requestId .success)).state
+    model := { model with pending := model.pending.drop maximumBatchSize }
+    checkQueueModel state model
+  expectEq state.residentCount 0 "FIFO final drain left records"
+  expectEq state.accounting.acknowledged model.admitted "FIFO settlement conservation"
+
 example : queueCapacity = 2048 := by decide
 example : maximumBatchSize = 512 := by decide
 example : maximumAttempts = 5 := by decide
@@ -260,6 +335,7 @@ def run : IO Unit := do
   testPartialSuccessAndFlushCutoff
   testUnknownAndNonretryable
   testDiagnosticsRenderingAndClose
+  testFifoRefinement
   IO.println "OpenTelemetry log batching kernel tests passed"
 
 end OpenTelemetry.SDK.Logs.KernelTest
