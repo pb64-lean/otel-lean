@@ -1,0 +1,14 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+package(default_visibility = ["//visibility:public"])
+lean_library(
+    name = "trace",
+    srcs = ["Trace.lean"],
+    strip_module_prefix = "lean",
+    deps = ["//lean/OpenTelemetry:trace"],
+)
+lean_library(
+    name = "metrics",
+    srcs = ["Metrics.lean"],
+    strip_module_prefix = "lean",
+    deps = ["//lean/OpenTelemetry/SDK/Metrics:state"],
+)

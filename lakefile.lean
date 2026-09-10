@@ -21,3 +21,15 @@ lean_lib «OpenTelemetry» where
 lean_exe «otel_test» where
   srcDir := "lean"
   root := `Test.Main
+
+lean_exe «otel_signals_test» where
+  srcDir := "lean"
+  root := `Test.Signals
+
+lean_exe «otel_metrics_test» where
+  srcDir := "lean"
+  root := `OpenTelemetry.SDK.Metrics.Test.Main
+
+lean_exe «otel_service_example» where
+  srcDir := "lean"
+  root := `Example.Service

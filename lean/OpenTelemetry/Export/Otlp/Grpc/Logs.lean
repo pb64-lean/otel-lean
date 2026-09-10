@@ -116,7 +116,7 @@ def ofManagedChannel
               OpenTelemetry.Export.Otlp.Logs.decodeResponse request
   }
 
-/-- Compatibility spelling emphasizing that the channel is a shared owner. -/
+/-- Construct a client borrowing a shared managed channel. -/
 def ofSharedChannel
     (channel : _root_.Grpc.ManagedChannel
       _root_.Grpc.Client.Connection) : Client :=

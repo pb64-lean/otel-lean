@@ -11,3 +11,16 @@ lean_library(
         "//proto:otlp_logs_service_lean",
     ],
 )
+
+lean_library(
+    name = "signals",
+    srcs = ["Signals.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":logs",
+        "//lean/OpenTelemetry:trace",
+        "//lean/OpenTelemetry:metrics",
+        "//proto:otlp_trace_service_lean",
+        "//proto:otlp_metrics_service_lean",
+    ],
+)

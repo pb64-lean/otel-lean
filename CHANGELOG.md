@@ -10,8 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Standalone Bazel and Lake library scaffolding with an `OpenTelemetry` import
-  facade and smoke test.
+- Bazel and Lake library targets with an `OpenTelemetry` import facade.
 - Transport-independent resources, recursive OTLP values, log records, all
   severity numbers, instrumentation scopes, and failure-isolatable loggers.
 - A proved bounded logs state machine with nonblocking admission, immutable
@@ -21,22 +20,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A complete deterministic OTLP logs protobuf codec and optional managed-channel
   gRPC exporter.
 - Pure kernel, processor, codec, and exporter-focused test suites.
-- A reproducible native performance suite with raw before/after samples and
+- A reproducible native performance suite with raw measurements and
   differential codec and FIFO regression coverage.
-
-### Changed
-
-- The production logs implementation formerly embedded in `lean-peira-core`
-  is now owned by this standalone package; Peira supplies only its application
-  context adapter.
-- Pending records use a two-list FIFO with proved cached sizes, removing
-  queue-length-dependent admission and drop costs.
+- A two-list FIFO with proved cached sizes and constant-time admission/drop.
 - OTLP encoding uses a small-collection scan or hash set for duplicate keys,
   allocation-free trace/span zero checks, and an ordered scope index.
-- Batch claims use request generation and prefix size instead of comparing
-  event payloads; waiting for a batch no longer materializes its records.
-
-### Fixed
-
-- NaN values in bodies or attributes no longer prevent a batch from being
-  claimed and exported.
+- Batch claims validated by request generation and prefix size, without
+  traversing event payloads or materializing records while waiting.
+- NaN-safe handling of bodies and attributes during batch claiming and export.

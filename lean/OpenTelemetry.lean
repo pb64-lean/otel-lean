@@ -1,5 +1,11 @@
 import OpenTelemetry.Attributes
 import OpenTelemetry.Logs
+import OpenTelemetry.Context
+import OpenTelemetry.Trace
+import OpenTelemetry.Metrics
+import OpenTelemetry.Instrumentation
+import OpenTelemetry.SDK.Trace
+import OpenTelemetry.SDK.Metrics
 import OpenTelemetry.SDK.Logs.Batch
 import OpenTelemetry.SDK.Logs.BatchProcessor
 

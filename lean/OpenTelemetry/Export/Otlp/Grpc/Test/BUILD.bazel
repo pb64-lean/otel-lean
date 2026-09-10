@@ -21,6 +21,8 @@ lean_test(
     ],
     deps = [
         "//lean/OpenTelemetry/Export/Otlp/Grpc:logs",
+        "//lean/OpenTelemetry/Export/Otlp/Grpc:signals",
+        "//lean/OpenTelemetry/SDK:metrics",
         "@rules_lean_grpc//:grpc_lean",
     ],
     # In-process TLS client+server: avoid Darwin socket sandboxing and worker

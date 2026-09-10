@@ -3,6 +3,17 @@ load("@rules_lean//lean:defs.bzl", "lean_library")
 package(default_visibility = ["//visibility:public"])
 
 lean_library(
+    name = "signals",
+    srcs = ["Signals.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        "//lean/OpenTelemetry/Export/Otlp:signals",
+        "//lean/OpenTelemetry/SDK:trace",
+        "@rules_lean_grpc//:grpc_lean",
+    ],
+)
+
+lean_library(
     name = "logs",
     srcs = ["Logs.lean"],
     strip_module_prefix = "lean",

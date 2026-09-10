@@ -14,3 +14,31 @@ lean_library(
     strip_module_prefix = "lean",
     deps = [":attributes"],
 )
+
+lean_library(
+    name = "context",
+    srcs = ["Context.lean"],
+    strip_module_prefix = "lean",
+    deps = [":logs"],
+)
+
+lean_library(
+    name = "trace",
+    srcs = ["Trace.lean"],
+    strip_module_prefix = "lean",
+    deps = [":context"],
+)
+
+lean_library(
+    name = "metrics",
+    srcs = ["Metrics.lean"],
+    strip_module_prefix = "lean",
+    deps = [":logs"],
+)
+
+lean_library(
+    name = "instrumentation",
+    srcs = ["Instrumentation.lean"],
+    strip_module_prefix = "lean",
+    deps = [":trace", ":metrics"],
+)

@@ -46,7 +46,7 @@ def ofNumber? : UInt32 → Option SeverityNumber
 
 end SeverityNumber
 
-/-- Backwards-compatible short name for the severity-number type. -/
+/-- Short name for the severity-number type. -/
 abbrev Severity := SeverityNumber
 
 /-- The instrumentation scope which produced a log event. -/

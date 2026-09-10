@@ -9,6 +9,12 @@ lean_library(
     deps = [
         "//lean/OpenTelemetry:attributes",
         "//lean/OpenTelemetry:logs",
+        "//lean/OpenTelemetry:context",
+        "//lean/OpenTelemetry:trace",
+        "//lean/OpenTelemetry:metrics",
+        "//lean/OpenTelemetry:instrumentation",
+        "//lean/OpenTelemetry/SDK:trace",
+        "//lean/OpenTelemetry/SDK:metrics",
         "//lean/OpenTelemetry/SDK/Logs:batch",
         "//lean/OpenTelemetry/SDK/Logs:batch_processor",
     ],
@@ -20,4 +26,16 @@ lean_test(
     size = "small",
     strip_module_prefix = "lean",
     deps = [":otel"],
+)
+
+lean_test(
+    name = "signals_test",
+    srcs = ["Test/Signals.lean"],
+    size = "small",
+    strip_module_prefix = "lean",
+    deps = [
+        "//lean/OpenTelemetry/SDK:trace",
+        "//lean/OpenTelemetry/SDK:metrics",
+        "//lean/OpenTelemetry/Export:prometheus",
+    ],
 )

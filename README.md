@@ -3,10 +3,18 @@
 OpenTelemetry APIs, SDK components, and OTLP exporters for Lean 4.
 
 The project is in pre-release development. Version `0.1.0` is a development
-coordinate, not a compatibility promise. The first implementation provides a
+coordinate, not a compatibility promise. The implementation provides a
 transport-independent logs API and batch processor, a proved bounded state
-machine, a complete OTLP logs codec, and an optional gRPC exporter. The design
-was extracted from the production implementation in `lean-peira-core`.
+machine, a complete OTLP logs codec, and an optional gRPC exporter.
+
+It also provides explicit immutable W3C context, sampled spans, bounded
+counter/gauge/histogram aggregation, OTLP traces/metrics, Prometheus exposition,
+and application operation/pool instrumentation. See [the signals guide](docs/signals.md)
+for contracts, composition examples, and optional ecosystem bridges.
+
+Metric instrument and series limits are proved for the provider's production
+state transitions. See [metric cardinality](docs/metric-cardinality.md) for the
+theorem contract and verification targets.
 
 ## Architecture
 
@@ -25,8 +33,8 @@ The library is split into independently consumable layers:
 - `OpenTelemetry.Export.Otlp.Grpc.Logs` binds the processor to a dedicated
   managed gRPC channel.
 
-API and context modules will not depend on SDK or exporter implementations.
-Exporters will remain optional so instrumentation libraries do not force a
+API and context modules do not depend on SDK or exporter implementations.
+Exporters remain optional so instrumentation libraries do not force a
 transport or runtime policy on applications.
 
 ## Delivery contract
@@ -37,7 +45,7 @@ immutable in-flight request; retry classification and attempt limits; truthful
 partial-success accounting; force-flush cutoffs; and draining/closed lifecycle
 states. Its theorems are checked by an exact Bazel assurance target.
 
-The fixed initial policy accepts up to 2,048 pending records, exports batches
+The batching policy accepts up to 2,048 pending records, exports batches
 of at most 512, and makes at most five attempts against one ten-second
 batch-wide deadline. Retry delays use 20% jitter around 1,000, 1,500, 2,250,
 and 3,375 milliseconds. A partial-success response settles the whole immutable
@@ -72,6 +80,10 @@ Bazel is authoritative:
 bazel build //...
 bazel test //...
 ```
+
+Dependencies resolve from the immutable archives in `MODULE.bazel`. The
+committed lockfile corresponds to those pins. Test local dependency overrides
+in an isolated integration root with its own lockfile.
 
 Lake provides an editor project model and compatibility build:
 

@@ -170,7 +170,8 @@ end
 private def allZero (bytes : ByteArray) : Bool :=
   bytes.data.all (· == 0)
 
-private def validateAttributes
+/-- Shared checked recursive attribute boundary used by all OTLP signals. -/
+def validateAttributes
     (owner : AttributeOwner) (attributes : Array Attribute) : Except Error Unit := do
   if attributes.any attributeHasEmptyKey then
     throw (.emptyAttributeKey owner)
@@ -220,7 +221,7 @@ private structure ScopeGroup where
 
 -- The index deliberately excludes recursive attributes: scope equality uses
 -- Float equality (including equal signed zero and nonreflexive NaN). Every
--- candidate still gets the original complete-scope comparison.
+-- candidate receives a complete-scope comparison.
 private abbrev ScopeKey := String × String × UInt32 × String
 
 private def scopeKey (scope : InstrumentationScope) : ScopeKey :=

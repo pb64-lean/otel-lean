@@ -3,6 +3,14 @@ load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 package(default_visibility = ["//visibility:public"])
 
 lean_test(
+    name = "signals_test",
+    srcs = ["Signals.lean"],
+    strip_module_prefix = "lean",
+    size = "small",
+    deps = ["//lean/OpenTelemetry/Export/Otlp:signals"],
+)
+
+lean_test(
     name = "logs_test",
     srcs = ["Logs.lean"],
     size = "small",
@@ -11,9 +19,9 @@ lean_test(
 )
 
 lean_library(
-    name = "legacy_codec",
+    name = "reference_codec",
     testonly = True,
-    srcs = ["LegacyCodec.lean"],
+    srcs = ["ReferenceCodec.lean"],
     strip_module_prefix = "lean",
     deps = ["//lean/OpenTelemetry/Export/Otlp:logs"],
 )
@@ -23,5 +31,5 @@ lean_test(
     srcs = ["Differential.lean"],
     size = "small",
     strip_module_prefix = "lean",
-    deps = [":legacy_codec"],
+    deps = [":reference_codec"],
 )

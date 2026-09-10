@@ -31,3 +31,31 @@ lean_proto_library(
     module_prefix = "OtlpProto",
     proto_deps = [":otlp_logs_lean"],
 )
+
+lean_proto_library(
+    name = "otlp_trace_lean",
+    proto = "@opentelemetry-proto//:trace_proto",
+    module_prefix = "OtlpProto",
+    proto_deps = [":otlp_common_lean", ":otlp_resource_lean"],
+)
+
+lean_proto_library(
+    name = "otlp_trace_service_lean",
+    proto = "@opentelemetry-proto//:trace_service_proto",
+    module_prefix = "OtlpProto",
+    proto_deps = [":otlp_trace_lean"],
+)
+
+lean_proto_library(
+    name = "otlp_metrics_lean",
+    proto = "@opentelemetry-proto//:metrics_proto",
+    module_prefix = "OtlpProto",
+    proto_deps = [":otlp_common_lean", ":otlp_resource_lean"],
+)
+
+lean_proto_library(
+    name = "otlp_metrics_service_lean",
+    proto = "@opentelemetry-proto//:metrics_service_proto",
+    module_prefix = "OtlpProto",
+    proto_deps = [":otlp_metrics_lean"],
+)

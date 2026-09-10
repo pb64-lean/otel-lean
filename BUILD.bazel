@@ -34,3 +34,7 @@ alias(
     name = "otlp_grpc_logs",
     actual = "//lean/OpenTelemetry/Export/Otlp/Grpc:logs",
 )
+
+alias(name = "otlp_signals", actual = "//lean/OpenTelemetry/Export/Otlp:signals")
+alias(name = "otlp_grpc_signals", actual = "//lean/OpenTelemetry/Export/Otlp/Grpc:signals")
+alias(name = "prometheus", actual = "//lean/OpenTelemetry/Export:prometheus")

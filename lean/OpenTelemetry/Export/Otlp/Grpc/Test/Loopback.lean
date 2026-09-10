@@ -1,4 +1,6 @@
 import OpenTelemetry.Export.Otlp.Grpc.Logs
+import OpenTelemetry.Export.Otlp.Grpc.Signals
+import OpenTelemetry.SDK.Metrics
 import Grpc
 import Std.Async.System
 
@@ -272,6 +274,23 @@ private def requiredEnvironment (name : String) : IO String := do
     | fail s!"required test environment variable {name} is absent"
   pure value
 
+private def signalsWork (port : UInt16) : IO Unit := do
+  let channel ← _root_.Grpc.ManagedChannel.create (← configuration port)
+  try
+    let client := OpenTelemetry.Export.Otlp.Grpc.Signals.Client.ofManagedChannel channel
+    let provider ← SDK.Trace.Provider.create {} { nowUnixNano := pure 100 }
+      client.traceExporter
+    let span ← provider.tracer.start "tls-trace" {}
+    span.finish
+    expect (← provider.shutdown |>.map Except.isOk) "TLS trace export failed"
+    let stats ← provider.statistics
+    expect (stats.rejected == 1 && stats.exported == 0) "TLS trace partial success was replayed or miscounted"
+    let metrics ← SDK.Metrics.Provider.create {} (pure 100)
+    let gauge ← metrics.meter.gauge "tls_gauge"
+    let _ ← gauge.record 42 #[]
+    expect ((← client.exportMetrics (← metrics.collect)) == .success) "TLS metrics export failed"
+  finally closeChannel channel
+
 private def tlsFixture (name : String) : IO System.FilePath := do
   let sourceRoot ← requiredEnvironment "TEST_SRCDIR"
   pure <| System.FilePath.mk sourceRoot /
@@ -324,6 +343,27 @@ private def testTlsLoopback : IO Unit := do
         | _ => pure {
             status := _root_.Grpc.Status.internal "unexpected OTLP invocation"
           })
+    |>.registerUnary _root_.opentelemetry.proto.collector.trace.v1.TraceService.ExportMethod
+      (fun request => do
+        let .ok decoded := _root_.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest.decode request.data
+          | fail "TLS trace request did not decode"
+        let some resource := decoded.resource_spans[0]? | fail "missing trace resource"
+        let some scope := resource.scope_spans[0]? | fail "missing trace scope"
+        let some span := scope.spans[0]? | fail "missing trace span"
+        expect (span.name == "tls-trace") "TLS trace payload changed"
+        let .ok bytes := _root_.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse.encode {
+            partial_success := some { rejected_spans := 1 } }
+          | fail "trace response encoding failed"
+        pure { data := bytes })
+    |>.registerUnary _root_.opentelemetry.proto.collector.metrics.v1.MetricsService.ExportMethod
+      (fun request => do
+        let .ok decoded := _root_.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest.decode request.data
+          | fail "TLS metrics request did not decode"
+        let some resource := decoded.resource_metrics[0]? | fail "missing metric resource"
+        let some scope := resource.scope_metrics[0]? | fail "missing metric scope"
+        let some metric := scope.metrics[0]? | fail "missing metric"
+        expect (metric.name == "tls_gauge") "TLS metric payload changed"
+        pure { data := ByteArray.empty })
     |>.withRequestHeaderAuthorizer fun entry metadata => do
       let credentialExact :=
         metadata.getAll "authorization" ==
@@ -333,7 +373,9 @@ private def testTlsLoopback : IO Unit := do
         credentialExact
         timeout := metadata.get? "grpc-timeout"
       })
-      if entry.name != OpenTelemetry.Export.Otlp.Logs.exportMethod then
+      if entry.name != OpenTelemetry.Export.Otlp.Logs.exportMethod &&
+          entry.name != _root_.opentelemetry.proto.collector.trace.v1.TraceService.ExportMethod &&
+          entry.name != _root_.opentelemetry.proto.collector.metrics.v1.MetricsService.ExportMethod then
         throw (_root_.Grpc.Status.internal
           "OTLP authorizer received wrong method")
       if !credentialExact then
@@ -360,7 +402,8 @@ private def testTlsLoopback : IO Unit := do
         (do
           clientWork port expectedRequest headers requests
             cancelEntered cancelRelease cancelExited
-          productionRuntimeWork port expectedRequest headers requests)
+          productionRuntimeWork port expectedRequest headers requests
+          signalsWork port)
         Task.Priority.dedicated
       match ← IO.wait clientTask with
       | .ok () => pure ()

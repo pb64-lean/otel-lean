@@ -1,11 +1,11 @@
 import OpenTelemetry.Export.Otlp.Logs
 
 /-!
-Test-only validation and request construction frozen from commit 533f493.
-Keep this straightforward list implementation independent of codec optimizations.
-Unchanged value projections and protobuf serialization are shared deliberately.
+Test-only reference validation and request construction using lists.
+Keep this implementation independent of the production codec's indexing and
+allocation strategies. Value projections and protobuf serialization are shared.
 -/
-namespace OpenTelemetry.Export.Otlp.Test.LegacyCodec
+namespace OpenTelemetry.Export.Otlp.Test.ReferenceCodec
 
 open OpenTelemetry OpenTelemetry.Logs OpenTelemetry.Export.Otlp.Logs
 
@@ -127,4 +127,4 @@ def encodeBatch (batch : Batch) : Except Error ByteArray := do
   | .ok bytes => pure bytes
   | .error _ => throw .requestEncoding
 
-end OpenTelemetry.Export.Otlp.Test.LegacyCodec
+end OpenTelemetry.Export.Otlp.Test.ReferenceCodec

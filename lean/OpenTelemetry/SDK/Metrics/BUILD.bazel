@@ -1,0 +1,44 @@
+load("@rules_lean//lean:defs.bzl", "lean_assurance_test", "lean_library")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "state",
+    srcs = ["State.lean"],
+    strip_module_prefix = "lean",
+    deps = ["//lean/OpenTelemetry:metrics"],
+)
+
+lean_assurance_test(
+    name = "cardinality_assurance",
+    policy_mode = "exact",
+    allowed_axioms = ["propext", "Classical.choice", "Quot.sound"],
+    module_prefixes = ["OpenTelemetry"],
+    unaudited_module_prefixes = [],
+    principal_theorems = [
+        "OpenTelemetry.SDK.Metrics.Aggregation.reachable_limits",
+        "OpenTelemetry.SDK.Metrics.Aggregation.create_cardinality",
+        "OpenTelemetry.SDK.Metrics.Aggregation.record_cardinality",
+        "OpenTelemetry.SDK.Metrics.Aggregation.register_cardinality",
+        "OpenTelemetry.SDK.Metrics.Aggregation.shutdown_cardinality",
+    ],
+    principal_theorem_types = {
+        "OpenTelemetry.SDK.Metrics.Aggregation.reachable_limits": "∀ {config : OpenTelemetry.SDK.Metrics.Config} {state : OpenTelemetry.SDK.Metrics.Aggregation.State config}, OpenTelemetry.SDK.Metrics.Aggregation.Reachable state → state.instruments.size ≤ config.maxInstruments ∧ ∀ data ∈ state.instruments, data.points.size ≤ config.maxSeries ∧ data.points.countP OpenTelemetry.SDK.Metrics.Aggregation.isOverflow ≤ 1 ∧ data.points.countP (fun point => !OpenTelemetry.SDK.Metrics.Aggregation.isOverflow point) ≤ config.maxSeries - 1",
+        "OpenTelemetry.SDK.Metrics.Aggregation.create_cardinality": "∀ {config : OpenTelemetry.SDK.Metrics.Config} {state : OpenTelemetry.SDK.Metrics.Aggregation.State config}, OpenTelemetry.SDK.Metrics.Aggregation.State.create config = Except.ok state → OpenTelemetry.SDK.Metrics.Aggregation.Cardinality config state.collect",
+        "OpenTelemetry.SDK.Metrics.Aggregation.record_cardinality": "∀ {config : OpenTelemetry.SDK.Metrics.Config} (state : OpenTelemetry.SDK.Metrics.Aggregation.State config) (index : Nat) (time : UInt64) (value : Float) (labels : OpenTelemetry.Metrics.Labels), OpenTelemetry.SDK.Metrics.Aggregation.Cardinality config (state.record index time value labels).2.collect",
+        "OpenTelemetry.SDK.Metrics.Aggregation.register_cardinality": "∀ {config : OpenTelemetry.SDK.Metrics.Config} {state next : OpenTelemetry.SDK.Metrics.Aggregation.State config} {descriptor : OpenTelemetry.Metrics.Descriptor} {scope : OpenTelemetry.Logs.InstrumentationScope} {index : Nat}, state.register descriptor scope = Except.ok (index, next) → OpenTelemetry.SDK.Metrics.Aggregation.Cardinality config next.collect",
+        "OpenTelemetry.SDK.Metrics.Aggregation.shutdown_cardinality": "∀ {config : OpenTelemetry.SDK.Metrics.Config} (state : OpenTelemetry.SDK.Metrics.Aggregation.State config), OpenTelemetry.SDK.Metrics.Aggregation.Cardinality config state.shutdown.1 ∧ OpenTelemetry.SDK.Metrics.Aggregation.Cardinality config state.shutdown.2.collect",
+    },
+    expected_unsafe_constants = [],
+    expected_partial_definitions = [
+        "OpenTelemetry.instBEqAttribute.beq_1",
+        "OpenTelemetry.instBEqAttribute.beq_2",
+        "OpenTelemetry.instBEqAttributeValue.beq_1",
+        "OpenTelemetry.instBEqAttributeValue.beq_2",
+    ],
+    expected_opaque_constants = [],
+    expected_implemented_by = {},
+    expected_extern_declarations = {},
+    expected_native_targets = [],
+    deps = [":state"],
+)

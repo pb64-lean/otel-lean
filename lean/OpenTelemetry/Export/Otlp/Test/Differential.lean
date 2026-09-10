@@ -1,4 +1,4 @@
-import OpenTelemetry.Export.Otlp.Test.LegacyCodec
+import OpenTelemetry.Export.Otlp.Test.ReferenceCodec
 
 namespace OpenTelemetry.Export.Otlp.Test.Differential
 
@@ -11,7 +11,7 @@ private def expect (condition : Bool) (detail : String) : IO Unit :=
 
 /-- Compare deterministic bytes, not `BEq` on floating point request fields. -/
 private def check (label : String) (batch : Batch) : IO Unit := do
-  match encodeBatch batch, LegacyCodec.encodeBatch batch with
+  match encodeBatch batch, ReferenceCodec.encodeBatch batch with
   | .ok actual, .ok expected => expect (actual == expected) s!"{label}: byte mismatch"
   | .error actual, .error expected =>
       expect (actual == expected) s!"{label}: expected {repr expected}, got {repr actual}"
