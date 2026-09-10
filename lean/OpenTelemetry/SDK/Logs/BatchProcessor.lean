@@ -1,7 +1,11 @@
-import OpenTelemetry.Internal.CancellationToken
-import OpenTelemetry.SDK.Logs.Batch
-import Std.Async.Timer
-import Std.Sync.Mutex
+module
+
+public import OpenTelemetry.Internal.CancellationToken
+public import OpenTelemetry.SDK.Logs.Batch
+public import Std.Async.Timer
+public import Std.Sync.Mutex
+
+public section
 
 /-!
 # Transport-neutral batched log processor

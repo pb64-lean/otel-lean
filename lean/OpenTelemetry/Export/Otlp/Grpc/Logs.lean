@@ -1,7 +1,12 @@
-import OpenTelemetry.Export.Otlp.Logs
-import OpenTelemetry.SDK.Logs.BatchProcessor
-import Grpc.ManagedChannel
-import Std.Async.Timer
+module
+
+public import OpenTelemetry.Export.Otlp.Logs
+public import OpenTelemetry.SDK.Logs.BatchProcessor
+import all OpenTelemetry.SDK.Logs.BatchProcessor
+public import Grpc.ManagedChannel
+public import Std.Async.Timer
+
+public section
 
 /-!
 # OTLP logs over gRPC

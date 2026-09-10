@@ -1,4 +1,8 @@
-import Std.Sync.CancellationToken
+module
+
+public import Std.Sync.CancellationToken
+
+public section
 
 /-!
 # Callback-safe cancellation

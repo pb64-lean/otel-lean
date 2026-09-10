@@ -1,7 +1,11 @@
-import OpenTelemetry.Logs
-import OtlpProto.logs_service
-import Std.Data.HashMap
-import Std.Data.HashSet
+module
+
+public import OpenTelemetry.Logs
+public import OtlpProto.logs_service
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+
+public section
 
 /-!
 # OTLP logs protobuf codec

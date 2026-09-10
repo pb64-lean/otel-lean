@@ -26,6 +26,8 @@ bazel_dep(name = "rules_lean_grpc", version = "0.1.0")
 bazel_dep(name = "platforms", version = "1.0.0")
 archive_override(
     module_name = "rules_lean_grpc",
+    patches = ["//:protobuf_phases.patch"],
+    patch_strip = 1,
     integrity = "sha256-/Y0KG466q1RVQw0+IsVgIeewjZsHS7AKEhW2jRonrf0=",
     strip_prefix = "grpc-lean-c6a5cc1ed6b0ead2163b6683e8e8b7c5b44b8b01",
     urls = [
@@ -62,6 +64,8 @@ archive_override(
 bazel_dep(name = "grpc_lean_protobuf", version = "0.1.0")
 archive_override(
     module_name = "grpc_lean_protobuf",
+    patches = ["//:protobuf_phases.patch"],
+    patch_strip = 4,
     integrity = "sha256-/Y0KG466q1RVQw0+IsVgIeewjZsHS7AKEhW2jRonrf0=",
     strip_prefix = "grpc-lean-c6a5cc1ed6b0ead2163b6683e8e8b7c5b44b8b01/third_party/Lean-zh/protobuf",
     urls = [

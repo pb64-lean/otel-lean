@@ -1,5 +1,9 @@
-import OpenTelemetry.Logs
-import Std.Tactic
+module
+
+public import OpenTelemetry.Logs
+meta import Std.Tactic
+
+public section
 
 /-!
 # Bounded OpenTelemetry log-export ownership
@@ -116,7 +120,7 @@ theorem size_positive (batch : Batch) : 0 < batch.size := by
 theorem size_bounded (batch : Batch) : batch.size ≤ maximumBatchSize := by
   simpa only [size_eq_length] using batch.bounded
 
-theorem records_of_ofList?
+private theorem records_of_ofList?
     (records : List Record) (batch : Batch)
     (created : ofList? records = some batch) :
     batch.records = records := by
@@ -255,31 +259,31 @@ private structure PendingQueue where
 
 namespace PendingQueue
 
-def empty : PendingQueue := ⟨[], [], 0, 0, rfl, rfl⟩
+private def empty : PendingQueue := ⟨[], [], 0, 0, rfl, rfl⟩
 
-def toList (queue : PendingQueue) : List Record :=
+private def toList (queue : PendingQueue) : List Record :=
   queue.front ++ queue.back.reverse
 
-def size (queue : PendingQueue) : Nat := queue.frontSize + queue.backSize
+private def size (queue : PendingQueue) : Nat := queue.frontSize + queue.backSize
 
-theorem length_toList (queue : PendingQueue) : queue.toList.length = queue.size := by
+private theorem length_toList (queue : PendingQueue) : queue.toList.length = queue.size := by
   simp [toList, size, queue.frontExact, queue.backExact]
 
-def enqueue (queue : PendingQueue) (record : Record) : PendingQueue :=
+private def enqueue (queue : PendingQueue) (record : Record) : PendingQueue :=
   ⟨queue.front, record :: queue.back, queue.frontSize, queue.backSize + 1,
     queue.frontExact, by simp [queue.backExact]⟩
 
-theorem toList_enqueue (queue : PendingQueue) (record : Record) :
+private theorem toList_enqueue (queue : PendingQueue) (record : Record) :
     (queue.enqueue record).toList = queue.toList ++ [record] := by
   simp [enqueue, toList, List.append_assoc]
 
-def take (queue : PendingQueue) (count : Nat) : List Record :=
+private def take (queue : PendingQueue) (count : Nat) : List Record :=
   if count ≤ queue.frontSize then
     queue.front.take count
   else
     queue.front ++ queue.back.reverse.take (count - queue.frontSize)
 
-theorem take_eq (queue : PendingQueue) (count : Nat) :
+private theorem take_eq (queue : PendingQueue) (count : Nat) :
     queue.take count = queue.toList.take count := by
   unfold take toList
   split
@@ -290,7 +294,7 @@ theorem take_eq (queue : PendingQueue) (count : Nat) :
     rw [List.take_append,
       List.take_of_length_le (l := queue.front) (by omega), queue.frontExact]
 
-def drop (queue : PendingQueue) (count : Nat) : PendingQueue :=
+private def drop (queue : PendingQueue) (count : Nat) : PendingQueue :=
   if count ≤ queue.frontSize then
     ⟨queue.front.drop count, queue.back, queue.frontSize - count, queue.backSize,
       by simp [queue.frontExact], queue.backExact⟩
@@ -299,7 +303,7 @@ def drop (queue : PendingQueue) (count : Nat) : PendingQueue :=
       queue.backSize - (count - queue.frontSize), 0,
       by simp [queue.backExact], rfl⟩
 
-theorem toList_drop (queue : PendingQueue) (count : Nat) :
+private theorem toList_drop (queue : PendingQueue) (count : Nat) :
     (queue.drop count).toList = queue.toList.drop count := by
   unfold drop
   split
@@ -312,11 +316,11 @@ theorem toList_drop (queue : PendingQueue) (count : Nat) :
     rw [List.drop_append, List.drop_eq_nil_of_le (as := queue.front) (by omega), List.nil_append,
       queue.frontExact]
 
-theorem size_drop (queue : PendingQueue) (count : Nat) :
+private theorem size_drop (queue : PendingQueue) (count : Nat) :
     (queue.drop count).size = queue.size - count := by
   rw [← length_toList, toList_drop, List.length_drop, length_toList]
 
-theorem eq_empty_of_size_zero (queue : PendingQueue) (zero : queue.size = 0) :
+private theorem eq_empty_of_size_zero (queue : PendingQueue) (zero : queue.size = 0) :
     queue = empty := by
   rcases queue with ⟨front, back, frontSize, backSize, frontExact, backExact⟩
   simp only [size] at zero
@@ -397,7 +401,7 @@ private def replaceFlight (buffer : Buffer) (flight : InFlight) : Buffer :=
 private def clearFlight (buffer : Buffer) : Buffer :=
   .mk buffer.queue none buffer.bounded
 
-theorem enqueue_preserves_fifo
+private theorem enqueue_preserves_fifo
     (buffer next : Buffer) (record : Record)
     (enqueued : buffer.enqueue record = some next) :
     next.pending = buffer.pending ++ [record] := by
@@ -408,11 +412,11 @@ theorem enqueue_preserves_fifo
     exact PendingQueue.toList_enqueue buffer.queue record
   · simp_all
 
-theorem start_flight_drops_exact_prefix (buffer : Buffer) (flight : InFlight) :
+private theorem start_flight_drops_exact_prefix (buffer : Buffer) (flight : InFlight) :
     (buffer.startFlight flight).pending = buffer.pending.drop maximumBatchSize :=
   PendingQueue.toList_drop buffer.queue maximumBatchSize
 
-theorem enqueue_preserves_inflight_and_adds_one
+private theorem enqueue_preserves_inflight_and_adds_one
     (buffer next : Buffer) (record : Record)
     (enqueued : buffer.enqueue record = some next) :
     next.inFlight = buffer.inFlight ∧
@@ -424,7 +428,7 @@ theorem enqueue_preserves_inflight_and_adds_one
     simp [residentCount, PendingQueue.enqueue, PendingQueue.size] <;> omega
   · simp_all
 
-theorem start_flight_preserves_resident
+private theorem start_flight_preserves_resident
     (buffer : Buffer) (flight : InFlight)
     (idle : buffer.inFlight = none)
     (records : flight.request.batch.records =
@@ -436,7 +440,7 @@ theorem start_flight_preserves_resident
   simp only [pendingCount] at length
   omega
 
-theorem retry_flight_preserves_resident
+private theorem retry_flight_preserves_resident
     (buffer : Buffer) (flight retried : InFlight)
     (present : buffer.inFlight = some flight)
     (retry : flight.retry? = some retried) :
@@ -444,14 +448,14 @@ theorem retry_flight_preserves_resident
   have immutable := InFlight.retry_request_immutable flight retried retry
   simp [replaceFlight, residentCount, inFlightCount, present, immutable]
 
-theorem clear_flight_exact
+private theorem clear_flight_exact
     (buffer : Buffer) (flight : InFlight)
     (present : buffer.inFlight = some flight) :
     (buffer.clearFlight).residentCount + flight.request.batch.size =
       buffer.residentCount := by
   simp [clearFlight, residentCount, inFlightCount, present]
 
-theorem enqueue_none_iff_full (buffer : Buffer) (record : Record) :
+private theorem enqueue_none_iff_full (buffer : Buffer) (record : Record) :
     buffer.enqueue record = none ↔ buffer.pendingCount = queueCapacity := by
   unfold enqueue
   split
@@ -687,10 +691,10 @@ theorem pending_bounded (state : State) :
     state.pendingCount ≤ queueCapacity := state.buffer.pending_bounded
 
 theorem admitted_conservation (state : State) :
-    state.admittedCount = state.clearedCount + state.residentCount := rfl
+    state.admittedCount = state.clearedCount + state.residentCount := by rfl
 
 theorem drained_conservation (state : State) :
-    state.drainedCount = state.clearedCount + state.inFlightSize := rfl
+    state.drainedCount = state.clearedCount + state.inFlightSize := by rfl
 
 theorem admitted_is_drained_plus_pending (state : State) :
     state.admittedCount = state.drainedCount + state.pendingCount := by
@@ -701,7 +705,7 @@ theorem admitted_is_drained_plus_pending (state : State) :
   omega
 
 theorem offered_conservation (state : State) :
-    state.offeredCount = state.admittedCount + state.accounting.dropped := rfl
+    state.offeredCount = state.admittedCount + state.accounting.dropped := by rfl
 
 theorem inflight_batch_bounded
     (state : State) (flight : InFlight)
@@ -898,7 +902,7 @@ private def settledAccounting
   | .overallDeadlineExpired | .exception =>
       ({ accounting with unknown := accounting.unknown + size }, .unknown size)
 
-theorem settlement_clears_exact_batch
+private theorem settlement_clears_exact_batch
     (accounting : Accounting) (size : Nat) (outcome : ExportOutcome) :
     (settledAccounting accounting size outcome).1.cleared =
       accounting.cleared + size := by
@@ -913,7 +917,7 @@ theorem settlement_clears_exact_batch
   | status code =>
       cases code <;> simp [settledAccounting, Accounting.cleared] <;> omega
 
-theorem settlement_counters_are_monotone
+private theorem settlement_counters_are_monotone
     (accounting : Accounting) (size : Nat) (outcome : ExportOutcome) :
     accounting.Monotone (settledAccounting accounting size outcome).1 := by
   cases outcome with
@@ -924,7 +928,7 @@ theorem settlement_counters_are_monotone
   | status code =>
       cases code <;> simp [settledAccounting, Accounting.Monotone]
 
-theorem partial_success_accounts_for_exact_batch
+private theorem partial_success_accounts_for_exact_batch
     (accounting : Accounting) (size reported : Nat) :
     (settledAccounting accounting size (.partialSuccess reported)).2 =
       .partiallyAcknowledged (size - min reported size) (min reported size) ∧
@@ -1244,7 +1248,7 @@ theorem begin_close_stops_force_flush
 theorem exporter_diagnostic_is_never_enqueued
     (state : State) (event : LogEvent) :
     step state (.emit .exporterDiagnostic event) =
-      { state, decision := .rejected .recursiveDiagnostic } := rfl
+      { state, decision := .rejected .recursiveDiagnostic } := by rfl
 
 theorem step_accounting_is_monotone (state : State) (event : Event) :
     state.accounting.Monotone (step state event).state.accounting := by

@@ -1,4 +1,8 @@
-import OpenTelemetry.Attributes
+module
+
+public import OpenTelemetry.Attributes
+
+public section
 
 namespace OpenTelemetry.Logs
 
