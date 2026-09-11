@@ -18,7 +18,6 @@ exports_files([
     "MODULE.bazel.lock",
     "README.md",
     "lean-toolchain",
-    "protobuf_phases.patch",
 ])
 
 alias(
