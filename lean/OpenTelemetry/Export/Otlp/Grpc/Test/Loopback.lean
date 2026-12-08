@@ -18,6 +18,8 @@ namespace OpenTelemetry.Export.Otlp.Grpc.Test.Loopback
 open OpenTelemetry
 open OpenTelemetry.Logs
 open OpenTelemetry.Export.Otlp.Grpc.Logs
+open _root_.opentelemetry.proto.collector.trace.v1 (TraceService)
+open _root_.opentelemetry.proto.collector.metrics.v1 (MetricsService)
 
 private def fail (detail : String) : IO α :=
   throw (IO.userError detail)
@@ -125,24 +127,6 @@ private structure HeaderEvidence where
   timeout : Option String
 deriving BEq, Repr
 
-private def grpcTimeoutMilliseconds? (value : String) : Option Nat := do
-  if value.isEmpty then none else
-  let magnitude ← (value.dropEnd 1).toString.toNat?
-  if value.endsWith "H" then
-    some (magnitude * 60 * 60 * 1_000)
-  else if value.endsWith "M" then
-    some (magnitude * 60 * 1_000)
-  else if value.endsWith "S" then
-    some (magnitude * 1_000)
-  else if value.endsWith "m" then
-    some magnitude
-  else if value.endsWith "u" then
-    some (magnitude / 1_000)
-  else if value.endsWith "n" then
-    some (magnitude / 1_000_000)
-  else
-    none
-
 private def closeChannel
     (channel : _root_.Grpc.ManagedChannel
       _root_.Grpc.Client.Connection) : IO Unit := do
@@ -220,10 +204,9 @@ private def clientWork
         "TLS method path or static credential evidence changed"
       let some timeoutText := header.timeout
         | fail "TLS OTLP call omitted grpc-timeout"
-      let some timeoutMilliseconds := grpcTimeoutMilliseconds? timeoutText
+      let some timeout := _root_.Grpc.Timeout.parse? timeoutText
         | fail s!"TLS OTLP call emitted invalid timeout {timeoutText}"
-      expect (0 < timeoutMilliseconds &&
-          timeoutMilliseconds ≤ maximumMilliseconds)
+      expect (timeout.toMillisecondsCeil ≤ maximumMilliseconds)
         "TLS OTLP call restarted or exceeded its absolute deadline"
   finally
     closeChannel channel
@@ -264,9 +247,9 @@ private def productionRuntimeWork
     "production exporter changed its method or credentials"
   let some timeoutText := header.timeout
     | fail "production exporter omitted grpc-timeout"
-  let some timeoutMilliseconds := grpcTimeoutMilliseconds? timeoutText
+  let some timeout := _root_.Grpc.Timeout.parse? timeoutText
     | fail s!"production exporter emitted invalid timeout {timeoutText}"
-  expect (0 < timeoutMilliseconds && timeoutMilliseconds ≤ 10_000)
+  expect (timeout.toMillisecondsCeil ≤ 10_000)
     "production exporter exceeded its batch-wide deadline"
 
 private def requiredEnvironment (name : String) : IO String := do
@@ -301,6 +284,24 @@ private def restoreEnvironment (name : String) (value : Option String) :
   match value with
   | some value => Std.Async.System.setEnvVar name value
   | none => Std.Async.System.unsetEnvVar name
+
+private def traceService : TraceService := {
+  handleExport := fun request => do
+    let some resource := request.resource_spans[0]? | fail "missing trace resource"
+    let some scope := resource.scope_spans[0]? | fail "missing trace scope"
+    let some span := scope.spans[0]? | fail "missing trace span"
+    expect (span.name == "tls-trace") "TLS trace payload changed"
+    pure { partial_success := some { rejected_spans := 1 } }
+}
+
+private def metricsService : MetricsService := {
+  handleExport := fun request => do
+    let some resource := request.resource_metrics[0]? | fail "missing metric resource"
+    let some scope := resource.scope_metrics[0]? | fail "missing metric scope"
+    let some metric := scope.metrics[0]? | fail "missing metric"
+    expect (metric.name == "tls_gauge") "TLS metric payload changed"
+    pure {}
+}
 
 private def testTlsLoopback : IO Unit := do
   let certDer ← IO.FS.readBinFile (← tlsFixture "server_cert.der")
@@ -343,27 +344,8 @@ private def testTlsLoopback : IO Unit := do
         | _ => pure {
             status := _root_.Grpc.Status.internal "unexpected OTLP invocation"
           })
-    |>.registerUnary _root_.opentelemetry.proto.collector.trace.v1.TraceService.ExportMethod
-      (fun request => do
-        let .ok decoded := _root_.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest.decode request.data
-          | fail "TLS trace request did not decode"
-        let some resource := decoded.resource_spans[0]? | fail "missing trace resource"
-        let some scope := resource.scope_spans[0]? | fail "missing trace scope"
-        let some span := scope.spans[0]? | fail "missing trace span"
-        expect (span.name == "tls-trace") "TLS trace payload changed"
-        let .ok bytes := _root_.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse.encode {
-            partial_success := some { rejected_spans := 1 } }
-          | fail "trace response encoding failed"
-        pure { data := bytes })
-    |>.registerUnary _root_.opentelemetry.proto.collector.metrics.v1.MetricsService.ExportMethod
-      (fun request => do
-        let .ok decoded := _root_.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest.decode request.data
-          | fail "TLS metrics request did not decode"
-        let some resource := decoded.resource_metrics[0]? | fail "missing metric resource"
-        let some scope := resource.scope_metrics[0]? | fail "missing metric scope"
-        let some metric := scope.metrics[0]? | fail "missing metric"
-        expect (metric.name == "tls_gauge") "TLS metric payload changed"
-        pure { data := ByteArray.empty })
+    |> (TraceService.register · traceService)
+    |> (MetricsService.register · metricsService)
     |>.withRequestHeaderAuthorizer fun entry metadata => do
       let credentialExact :=
         metadata.getAll "authorization" ==
@@ -374,8 +356,8 @@ private def testTlsLoopback : IO Unit := do
         timeout := metadata.get? "grpc-timeout"
       })
       if entry.name != OpenTelemetry.Export.Otlp.Logs.exportMethod &&
-          entry.name != _root_.opentelemetry.proto.collector.trace.v1.TraceService.ExportMethod &&
-          entry.name != _root_.opentelemetry.proto.collector.metrics.v1.MetricsService.ExportMethod then
+          entry.name != TraceService.ExportMethod &&
+          entry.name != MetricsService.ExportMethod then
         throw (_root_.Grpc.Status.internal
           "OTLP authorizer received wrong method")
       if !credentialExact then

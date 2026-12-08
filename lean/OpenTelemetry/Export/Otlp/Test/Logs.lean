@@ -130,7 +130,9 @@ private def testSeverities : IO Unit := do
     let some severity := allSeverities[index]?
       | fail "missing severity fixture"
     let expected := Int32.ofInt (Int.ofNat index)
-    expectEq (SeverityNumber.toProto severity).toInt32 expected
+    let wireSeverity := SeverityNumber.toProto severity
+    expect wireSeverity.isKnown s!"severity {index} missing from generated enum"
+    expectEq wireSeverity.toInt32 expected
       s!"severity number {index}"
     expectEq (SeverityNumber.ofNumber? (UInt32.ofNat index)) (some severity)
       s!"severity parser {index}"

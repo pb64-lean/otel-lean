@@ -74,7 +74,8 @@ import OpenTelemetry.Export.Otlp.Grpc.Logs
 
 ## Build
 
-Bazel is authoritative:
+Bazel is the authoritative build and uses Lean 4.35.0 from the shared
+`rules_lean` Nix toolchain.
 
 ```sh
 bazel build //...
@@ -82,10 +83,13 @@ bazel test //...
 ```
 
 Dependencies resolve from the immutable archives in `MODULE.bazel`. The
-committed lockfile corresponds to those pins. Test local dependency overrides
-in an isolated integration root with its own lockfile.
+committed lockfile corresponds to those pins. The optional OTLP targets use
+`grpc-lean` v0.2.0 to generate Lean message structures, wire codecs, and
+service methods from the pinned OpenTelemetry protobuf schemas.
+Test local dependency overrides in an isolated integration root with its own
+lockfile.
 
-Lake provides an editor project model and compatibility build:
+Lake uses the same Lean release for the editor and transport-neutral build.
 
 ```sh
 lake build otel_test

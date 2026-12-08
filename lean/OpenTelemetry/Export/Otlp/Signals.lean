@@ -16,20 +16,6 @@ abbrev ProtoMetric := _root_.opentelemetry.proto.metrics.v1.Metric
 private def attributes (entries : Array Attribute) : Except String Unit :=
   Logs.validateAttributes .resource entries |>.mapError (fun _ => "invalid OTLP attributes")
 
-private def protoScope (scope : OpenTelemetry.Logs.InstrumentationScope) :
-    _root_.opentelemetry.proto.common.v1.InstrumentationScope := {
-  name := scope.name
-  version := scope.version
-  attributes := scope.attributes.map Logs.toProtoAttribute
-  dropped_attributes_count := scope.droppedAttributesCount
-}
-
-private def protoResource (resource : Resource) :
-    _root_.opentelemetry.proto.resource.v1.Resource := {
-  attributes := resource.attributes.map Logs.toProtoAttribute
-  dropped_attributes_count := resource.droppedAttributesCount
-}
-
 private def protoSpan (span : Trace.SpanData) : Except String ProtoSpan := do
   attributes span.attributes
   attributes span.scope.attributes
@@ -74,7 +60,7 @@ private def protoSpan (span : Trace.SpanData) : Except String ProtoSpan := do
     status := some (match span.status with
       | .unset => { code := .STATUS_CODE_UNSET }
       | .ok => { code := .STATUS_CODE_OK }
-      | .error detail => { code := .STATUS_CODE_ERROR, «message» := detail })
+      | .error detail => { code := .STATUS_CODE_ERROR, message := detail })
   }
 
 /-- The request bounds match the trace SDK batch limit. Scope grouping preserves
@@ -89,15 +75,15 @@ def traceRequest (resource : Resource) (spans : Array Trace.SpanData) : Except S
       groups := groups.modify index fun (scope, entries) => (scope, entries.push encoded)
     else groups := groups.push (span.scope, #[encoded])
   return { resource_spans := #[{
-    resource := some (protoResource resource)
+    resource := some (Logs.toProtoResource resource)
     schema_url := resource.schemaUrl
     scope_spans := groups.map fun (scope, spans) => {
-      scope := some (protoScope scope), schema_url := scope.schemaUrl, spans }
+      scope := some (Logs.toProtoScope scope), schema_url := scope.schemaUrl, spans }
   }] }
 
 def encodeTraces (resource : Resource) (spans : Array Trace.SpanData) : Except String ByteArray := do
-  _root_.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest.encodeWithOptions Protobuf.Encoding.EncodeOptions.withDeterministic
-    (← traceRequest resource spans) |>.mapError (fun _ => "trace encoding failed")
+  let request ← traceRequest resource spans
+  request.encodeWithOptions .withDeterministic |>.mapError (fun _ => "trace encoding failed")
 
 private def pointAttributes (point : Metrics.Point) :=
   point.labels.map fun (key, value) => Logs.toProtoAttribute (.string key value)
@@ -137,20 +123,20 @@ private def protoMetric (data : Metrics.Data) : Except String ProtoMetric := do
     if data.descriptor.kind == .histogram &&
         (point.bucketCounts.size != data.descriptor.boundaries.size + 1 ||
          point.bucketCounts.foldl (· + ·) 0 != point.count) then throw "invalid histogram counts"
-  let payload : _root_.opentelemetry.proto.metrics.v1.Metric.data_Type := match data.descriptor.kind with
-    | .counter => .sum {
-        data_points := data.points.map numberPoint
-        aggregation_temporality := .AGGREGATION_TEMPORALITY_CUMULATIVE
-        is_monotonic := true }
-    | .gauge => .gauge { data_points := data.points.map numberPoint }
-    | .histogram => .histogram {
-        data_points := data.points.map (histogramPoint · data.descriptor.boundaries)
-        aggregation_temporality := .AGGREGATION_TEMPORALITY_CUMULATIVE }
   return {
     name := data.descriptor.name
     description := data.descriptor.description
     unit := data.descriptor.unit
-    data := some payload }
+    data := some (match data.descriptor.kind with
+      | .counter => .sum {
+          data_points := data.points.map numberPoint
+          aggregation_temporality := .AGGREGATION_TEMPORALITY_CUMULATIVE
+          is_monotonic := true }
+      | .gauge => .gauge { data_points := data.points.map numberPoint }
+      | .histogram => .histogram {
+          data_points := data.points.map (histogramPoint · data.descriptor.boundaries)
+          aggregation_temporality := .AGGREGATION_TEMPORALITY_CUMULATIVE })
+  }
 
 /-- Caller-owned snapshots are bounded at the wire boundary as well as the SDK. -/
 def metricsRequest (snapshot : Metrics.Snapshot) : Except String MetricsRequest := do
@@ -164,15 +150,15 @@ def metricsRequest (snapshot : Metrics.Snapshot) : Except String MetricsRequest 
       groups := groups.modify index fun (scope, entries) => (scope, entries.push encoded)
     else groups := groups.push (data.scope, #[encoded])
   return { resource_metrics := #[{
-    resource := some (protoResource snapshot.resource)
+    resource := some (Logs.toProtoResource snapshot.resource)
     schema_url := snapshot.resource.schemaUrl
     scope_metrics := groups.map fun (scope, metrics) => {
-      scope := some (protoScope scope), schema_url := scope.schemaUrl, metrics }
+      scope := some (Logs.toProtoScope scope), schema_url := scope.schemaUrl, metrics }
   }] }
 
 def encodeMetrics (snapshot : Metrics.Snapshot) : Except String ByteArray := do
-  _root_.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest.encodeWithOptions Protobuf.Encoding.EncodeOptions.withDeterministic
-    (← metricsRequest snapshot) |>.mapError (fun _ => "metric encoding failed")
+  let request ← metricsRequest snapshot
+  request.encodeWithOptions .withDeterministic |>.mapError (fun _ => "metric encoding failed")
 
 structure ExportResult where
   partialSuccess : Bool := false

@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Bazel and Lake now build with Lean 4.35.0. The OTLP exporters use
+  `grpc-lean` v0.2.0's generated Lean structures and deterministic codecs
+  for logs, traces, and metrics.
+
 ### Added
 
 - Bazel and Lake library targets with an `OpenTelemetry` import facade.

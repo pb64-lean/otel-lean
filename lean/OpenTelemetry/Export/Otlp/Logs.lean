@@ -75,32 +75,8 @@ deriving BEq, DecidableEq, Repr
 namespace SeverityNumber
 
 /-- Project the API severity onto the generated OTLP enum. -/
-def toProto : OpenTelemetry.Logs.SeverityNumber → ProtoSeverity
-  | .unspecified => .SEVERITY_NUMBER_UNSPECIFIED
-  | .trace => .SEVERITY_NUMBER_TRACE
-  | .trace2 => .SEVERITY_NUMBER_TRACE2
-  | .trace3 => .SEVERITY_NUMBER_TRACE3
-  | .trace4 => .SEVERITY_NUMBER_TRACE4
-  | .debug => .SEVERITY_NUMBER_DEBUG
-  | .debug2 => .SEVERITY_NUMBER_DEBUG2
-  | .debug3 => .SEVERITY_NUMBER_DEBUG3
-  | .debug4 => .SEVERITY_NUMBER_DEBUG4
-  | .info => .SEVERITY_NUMBER_INFO
-  | .info2 => .SEVERITY_NUMBER_INFO2
-  | .info3 => .SEVERITY_NUMBER_INFO3
-  | .info4 => .SEVERITY_NUMBER_INFO4
-  | .warn => .SEVERITY_NUMBER_WARN
-  | .warn2 => .SEVERITY_NUMBER_WARN2
-  | .warn3 => .SEVERITY_NUMBER_WARN3
-  | .warn4 => .SEVERITY_NUMBER_WARN4
-  | .error => .SEVERITY_NUMBER_ERROR
-  | .error2 => .SEVERITY_NUMBER_ERROR2
-  | .error3 => .SEVERITY_NUMBER_ERROR3
-  | .error4 => .SEVERITY_NUMBER_ERROR4
-  | .fatal => .SEVERITY_NUMBER_FATAL
-  | .fatal2 => .SEVERITY_NUMBER_FATAL2
-  | .fatal3 => .SEVERITY_NUMBER_FATAL3
-  | .fatal4 => .SEVERITY_NUMBER_FATAL4
+def toProto (severity : OpenTelemetry.Logs.SeverityNumber) : ProtoSeverity :=
+  .fromInt32 severity.number.toInt32
 
 end SeverityNumber
 
@@ -126,6 +102,21 @@ mutual
     value := some (toProtoValue entry.value)
   }
 end
+
+/-- Project the resource shared by logs, traces, and metrics. -/
+def toProtoResource (resource : Resource) : _root_.opentelemetry.proto.resource.v1.Resource := {
+  attributes := resource.attributes.map toProtoAttribute
+  dropped_attributes_count := resource.droppedAttributesCount
+}
+
+/-- Project the instrumentation scope shared by all three signals. -/
+def toProtoScope (scope : InstrumentationScope) :
+    _root_.opentelemetry.proto.common.v1.InstrumentationScope := {
+  name := scope.name
+  version := scope.version
+  attributes := scope.attributes.map toProtoAttribute
+  dropped_attributes_count := scope.droppedAttributesCount
+}
 
 mutual
   private partial def valueHasEmptyKey : AttributeValue → Bool
@@ -259,12 +250,7 @@ private def appendScope
 private def scopeLogs (groups : Array ScopeGroup) :
     Array _root_.opentelemetry.proto.logs.v1.ScopeLogs :=
   groups.map fun group => {
-    scope := some {
-      name := group.scope.name
-      version := group.scope.version
-      attributes := group.scope.attributes.map toProtoAttribute
-      dropped_attributes_count := group.scope.droppedAttributesCount
-    }
+    scope := some (toProtoScope group.scope)
     log_records := group.records
     schema_url := group.scope.schemaUrl
   }
@@ -283,10 +269,7 @@ def request (batch : Batch) : Except Error ProtoRequest := do
     groups := appendScope groups event.scope (← logRecord index event)
   pure {
     resource_logs := #[{
-      resource := some {
-        attributes := batch.resource.attributes.map toProtoAttribute
-        dropped_attributes_count := batch.resource.droppedAttributesCount
-      }
+      resource := some (toProtoResource batch.resource)
       scope_logs := scopeLogs groups.ordered
       schema_url := batch.resource.schemaUrl
     }]
@@ -295,15 +278,11 @@ def request (batch : Batch) : Except Error ProtoRequest := do
 /-- Deterministic request bytes used by runtimes and byte-level tests. -/
 def encodeRequest (request : ProtoRequest) :
     Except Protobuf.Encoding.ProtoError ByteArray :=
-  _root_.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest.encodeWithOptions
-    Protobuf.Encoding.EncodeOptions.withDeterministic request
+  request.encodeWithOptions .withDeterministic
 
 /-- Validate and deterministically encode a batch in one call. -/
 def encodeBatch (batch : Batch) : Except Error ByteArray := do
-  let request ← request batch
-  match encodeRequest request with
-  | .ok bytes => pure bytes
-  | .error _ => throw .requestEncoding
+  (encodeRequest (← request batch)).mapError fun _ => .requestEncoding
 
 structure ExportResult where
   /-- Distinguish an absent envelope from a present, empty envelope. -/
@@ -332,10 +311,8 @@ def responseResult (response : ProtoResponse) : Except Error ExportResult := do
 
 /-- Decode generated protobuf bytes and then validate the semantic response. -/
 def decodeResponse (bytes : ByteArray) : Except Error ExportResult := do
-  let response ← match
-      _root_.opentelemetry.proto.collector.logs.v1.ExportLogsServiceResponse.decode bytes with
-    | .ok response => pure response
-    | .error _ => throw .responseDecoding
+  let response ← _root_.opentelemetry.proto.collector.logs.v1.ExportLogsServiceResponse.decode bytes
+    |>.mapError fun _ => Error.responseDecoding
   responseResult response
 
 end OpenTelemetry.Export.Otlp.Logs
