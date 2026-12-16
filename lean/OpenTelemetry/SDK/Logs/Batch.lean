@@ -553,6 +553,8 @@ inductive StatusCode where
   | alreadyExists
   | permissionDenied
   | resourceExhausted
+  /-- The server supplied a typed RetryInfo detail for RESOURCE_EXHAUSTED. -/
+  | resourceExhaustedWithRetryInfo
   | failedPrecondition
   | aborted
   | outOfRange
@@ -566,7 +568,7 @@ deriving BEq, DecidableEq, Repr
 def StatusCode.retryable : StatusCode → Bool
   | .cancelled
   | .deadlineExceeded
-  | .resourceExhausted
+  | .resourceExhaustedWithRetryInfo
   | .aborted
   | .outOfRange
   | .unavailable
@@ -1177,7 +1179,8 @@ theorem flush_complete_requires_cleared_cutoff
 theorem retryable_status_set_is_exact :
     StatusCode.retryable .cancelled = true ∧
     StatusCode.retryable .deadlineExceeded = true ∧
-    StatusCode.retryable .resourceExhausted = true ∧
+    StatusCode.retryable .resourceExhausted = false ∧
+    StatusCode.retryable .resourceExhaustedWithRetryInfo = true ∧
     StatusCode.retryable .aborted = true ∧
     StatusCode.retryable .outOfRange = true ∧
     StatusCode.retryable .unavailable = true ∧
@@ -1186,7 +1189,7 @@ theorem retryable_status_set_is_exact :
 theorem retryable_status_iff (code : StatusCode) :
     code.retryable = true ↔
       code = .cancelled ∨ code = .deadlineExceeded ∨
-      code = .resourceExhausted ∨ code = .aborted ∨
+      code = .resourceExhaustedWithRetryInfo ∨ code = .aborted ∨
       code = .outOfRange ∨ code = .unavailable ∨ code = .dataLoss := by
   cases code <;> simp [StatusCode.retryable]
 

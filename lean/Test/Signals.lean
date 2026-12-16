@@ -18,6 +18,14 @@ private def contextTests : IO Unit := do
   check (context.get? "request" == some "one" && child.get? "request" == some "two") "context must remain immutable"
   check ((Context.extract (context.inject #[("TraceParent", "bad")])).span == some span) "replace propagation fields"
   check ((Context.extract #[("traceparent", parent), ("TraceParent", parent)]).span.isNone) "duplicate parents"
+  check (Context.extract #[] context == context) "absent traceparent cleared base context"
+  check (Context.extract #[("tracestate", "new=state")] context == context)
+    "tracestate without traceparent changed base context"
+  check (Context.extract #[("traceparent", parent), ("TraceParent", parent)] context == context)
+    "duplicate traceparent cleared base context"
+  let replacement := Context.extract #[("traceparent", parent)] context
+  check (replacement.span == SpanContext.parse? parent && replacement.values == context.values)
+    "valid traceparent must replace only the base span"
   for invalid in #[
       "00-00000000000000000000000000000000-b7ad6b7169203331-01",
       "00-0af7651916cd43dd8448eb211c80319c-0000000000000000-01",
@@ -25,6 +33,8 @@ private def contextTests : IO Unit := do
       "ff-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
       parent ++ "-extra", parent ++ "0", " " ++ parent] do
     check (SpanContext.parse? invalid |>.isNone) ("invalid traceparent accepted: " ++ invalid)
+    check (Context.extract #[("traceparent", invalid)] context == context)
+      "malformed traceparent cleared base context"
   check ((SpanContext.parse? (parent.replace "00-" "01-" ++ "-future")).isSome) "future version prefix"
   for invalid in #["vendor=a,vendor=b", "Upper=a", "a=", "a=x=y", "a=bad\nvalue", "a=x\r\n", "\na=x"] do
     check ((Propagation.traceState? invalid).isNone) "invalid tracestate accepted"
@@ -49,11 +59,17 @@ private def traceTests : IO Unit := do
       return .success
   }
   let tracer := provider.tracer { name := "test" }
-  let first ← tracer.start "first" {}
+  let some remote := SpanContext.parse? parent | throw (IO.userError "missing remote context")
+  let entries := #[Attribute.string "" "empty", .string "a" "1", .string "b" "excess", .string "a" "2"]
+  let maxDrops := (UInt32.size - 1).toUInt32
+  let first ← tracer.start "first" {
+    links := #[{ context := remote, attributes := entries, droppedAttributes := 3 },
+      { context := remote, attributes := entries, droppedAttributes := maxDrops }]
+  }
   first.setAttribute (.string "a" "1")
   first.setAttribute (.string "a" "2")
   first.setAttribute (.string "b" "3")
-  first.addEvent "one" #[]
+  first.addEvent "one" entries
   first.addEvent "two" #[]
   first.setStatus .ok
   first.setStatus (.error "must not overwrite ok")
@@ -78,11 +94,74 @@ private def traceTests : IO Unit := do
   check (data.endTimeUnixNano == 100 && data.attributes == #[.string "a" "2"] &&
     data.droppedAttributes == 1 && data.events.size == 1 && data.droppedEvents == 1 &&
     data.status == .ok) "span limits, status precedence, monotonic duration"
+  check (data.events == #[{
+    name := "one", timeUnixNano := 100, attributes := data.attributes, droppedAttributes := 2
+  }]) "event attribute replacement and limit"
+  check (data.links[0]? == some {
+    context := remote, attributes := data.attributes, droppedAttributes := 5
+  }) "link replacement and prior drop count"
+  check (data.links[1]?.map (·.droppedAttributes) == some maxDrops) "link drop count wrapped"
   check (!(← tracer.start "closed" {}).isRecording) "closed provider does not record"
   check ((← provider.shutdown).isOk) "shutdown idempotence"
-  let some remote := SpanContext.parse? parent | throw (IO.userError "missing remote context")
   check ((SDK.Trace.Sampler.parentBased .alwaysOff).sample (some remote) remote.traceId) "parent sampler"
   check (!(SDK.Trace.Sampler.ratio 0).sample none remote.traceId) "zero ratio"
+
+private def traceClockTests : IO Unit := do
+  let clock ← IO.mkRef (pure 0 : IO Nat)
+  let sent ← IO.mkRef (#[] : Array String)
+  let provider ← SDK.Trace.Provider.create { maxBatchSize := 1 } {
+    nowUnixNano := pure 100
+    randomBytes := fun n => pure ⟨Array.replicate n 1⟩
+    monotonicNanoseconds := do (← clock.get)
+  } {
+    timeoutMilliseconds := 1
+    exportBatch := fun _ spans => do
+      sent.modify (· ++ spans.map (·.name))
+      return .success
+  }
+  for name in #["first", "second"] do
+    (← provider.tracer.start name {}).finish
+  clock.set do
+    clock.set (pure 0)
+    let .error "trace export already in progress" ← provider.flush
+      | throw (IO.userError "clock reentered flush")
+    return 0
+  check ((← provider.flush).isOk && (← sent.get) == #["first"]) "reentrant flush exported another batch"
+
+  clock.set (throw (IO.userError "clock unavailable"))
+  check (!(← provider.flush.toBaseIO).isOk) "flush ignored clock failure"
+  clock.set do
+    clock.set (pure 1_000_000)
+    return 0
+  check (!(← provider.flush).isOk && (← sent.get) == #["first"]) "dispatch at expired deadline"
+  clock.set do
+    clock.set (pure 999_999)
+    return 0
+  check ((← provider.flush).isOk && (← sent.get) == #["first", "second"])
+    "positive sub-millisecond budget failed to dispatch the retained batch"
+
+private def retryClockFailure : IO Unit := do
+  let clock ← IO.mkRef (pure 0 : IO Nat)
+  let calls ← IO.mkRef 0
+  let provider ← SDK.Trace.Provider.create {} {
+    nowUnixNano := pure 100
+    randomBytes := fun n => pure ⟨Array.replicate n 1⟩
+    monotonicNanoseconds := do (← clock.get)
+  } {
+    timeoutMilliseconds := 1
+    exportBatch := fun _ _ => do
+      calls.modify (· + 1)
+      if (← calls.get) == 1 then
+        clock.set (throw (IO.userError "retry clock unavailable"))
+        return .retryable "busy" (some 2_000_000)
+      return .success
+  }
+  (← provider.tracer.start "retry" {}).finish
+  check (!(← provider.flush).isOk) "retry was acknowledged"
+  clock.set (pure 0)
+  check (!(← provider.flush).isOk && (← calls.get) == 1) "clock failure lost retry hint"
+  clock.set (pure 2_000_000)
+  check ((← provider.shutdown).isOk && (← calls.get) == 2) "clock recovery restarted retry hint"
 
 private def metricTests : IO Unit := do
   let provider ← SDK.Metrics.Provider.create { maxSeries := 3 } (pure 100)
@@ -132,5 +211,7 @@ private def metricTests : IO Unit := do
 def main : IO Unit := do
   contextTests
   traceTests
+  traceClockTests
+  retryClockFailure
   metricTests
   IO.println "OpenTelemetry context, trace, and metrics tests passed"

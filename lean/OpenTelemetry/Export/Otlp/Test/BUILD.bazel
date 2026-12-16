@@ -7,7 +7,11 @@ lean_test(
     srcs = ["Signals.lean"],
     strip_module_prefix = "lean",
     size = "small",
-    deps = ["//lean/OpenTelemetry/Export/Otlp:signals"],
+    deps = [
+        "//lean/OpenTelemetry/Export/Otlp:signals",
+        "//lean/OpenTelemetry/SDK:metrics",
+        "//lean/OpenTelemetry/SDK:trace",
+    ],
 )
 
 lean_test(

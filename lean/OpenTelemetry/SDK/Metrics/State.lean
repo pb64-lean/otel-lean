@@ -123,6 +123,7 @@ def updatePoint (descriptor : Descriptor) (point : Point) (time : UInt64)
         timeUnixNano := max point.timeUnixNano time
         count := point.count + 1
         sum := point.sum + value
+        hasNegativeObservation := point.hasNegativeObservation || value < 0
         bucketCounts := point.bucketCounts.modify index (· + 1) }
 
 theorem updatePoint_labels (descriptor : Descriptor) (point : Point) (time : UInt64)
@@ -170,8 +171,8 @@ def recordPoints (maximum : Nat) (positive : 0 < maximum) (descriptor : Descript
             let next ← checkedUpdate descriptor (initialPoint descriptor overflowLabels time) time value
             return ⟨points.push next.val, bound.push_overflow positive overflow next.property⟩
 
-/-- The proof fields erase during compilation; storage remains an array of the
-exported data with constant-time cumulative snapshots. -/
+/-- The proof fields erase during compilation. Capturing the array takes
+constant time. The provider stamps cumulative points after releasing the lock. -/
 structure State (config : Config) where
   private mk ::
   instruments : Array Data := #[]
@@ -254,6 +255,31 @@ def State.shutdown (state : State config) : Snapshot × State config :=
 def Cardinality (config : Config) (snapshot : Snapshot) : Prop :=
   snapshot.metrics.size ≤ config.maxInstruments ∧
   ∀ data ∈ snapshot.metrics, SeriesBound config.maxSeries data.points
+
+private def stampCumulative (time : UInt64) (data : Data) : Data :=
+  if data.descriptor.kind == .gauge then data else
+    { data with points := data.points.map fun point =>
+        { point with timeUnixNano := max point.timeUnixNano time } }
+
+/-- Cumulative intervals end at collection, never before the last observation.
+Gauges keep the time of their last sample. -/
+def atCollectionTime (snapshot : Snapshot) (time : UInt64) : Snapshot :=
+  { snapshot with metrics := snapshot.metrics.map (stampCumulative time) }
+
+theorem Cardinality.atCollectionTime {snapshot : Snapshot} (bound : Cardinality config snapshot)
+    (time : UInt64) : Cardinality config (Aggregation.atCollectionTime snapshot time) := by
+  constructor
+  · simpa [Aggregation.atCollectionTime] using bound.1
+  · intro data member
+    obtain ⟨item, present, rfl⟩ := Array.mem_map.mp member
+    have original := bound.2 item present
+    unfold stampCumulative
+    split
+    · exact original
+    constructor
+    · simpa using original.total
+    · simpa only [Array.countP_map] using! original.overflow
+    · simpa only [Array.countP_map] using! original.ordinary
 
 theorem State.cardinality (state : State config) : Cardinality config state.collect :=
   ⟨state.instrumentBound, state.seriesBound⟩

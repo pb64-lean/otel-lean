@@ -136,10 +136,10 @@ private def BackendRecorder.next (recorder : BackendRecorder) : IO ExportOutcome
 private def BackendRecorder.backend (recorder : BackendRecorder) : Backend := {
   send := fun bytes remaining => do
     recorder.attempts.modify (·.push { bytes, remaining })
-    recorder.next
+    return { outcome := ← recorder.next }
   close := do
     recorder.closeCalls.modify (· + 1)
-    if ← recorder.failClose.get then pure (.error ()) else pure (.ok ())
+    if ← recorder.failClose.get then pure (.error .failed) else pure (.ok ())
 }
 
 private def deterministicBytes : ByteArray :=
@@ -157,7 +157,7 @@ private def testImmutableRetryAndTruthfulFlush : IO Unit := do
   let scheduler ← ManualScheduler.create 100
   let recorder ← BackendRecorder.create [
     .status .unavailable,
-    .status .resourceExhausted,
+    .status .outOfRange,
     .partialSuccess 1
   ]
   let runtime ← manualRuntime recorder scheduler
@@ -342,6 +342,33 @@ private def testPreparedBatchTracksExactPrefix : IO Unit := do
     "stale generation dispatched speculative bytes"
   expectCloseOk (← BatchProcessor.close replacementRuntime) "replacement close"
 
+private def testReentrantClock : IO Unit := do
+  let scheduler ← ManualScheduler.create
+  let recorder ← BackendRecorder.create
+  let inspect ← IO.mkRef (pure () : IO Unit)
+  let runtime ← TestSupport.createManual deterministicEncoder recorder.backend
+    { scheduler.effects with monotonicMilliseconds := do
+        (← inspect.get)
+        scheduler.read }
+  expectAccepted (← BatchProcessor.emitApplication runtime fixtureEvent)
+    "reentrant clock event admission"
+  let ticket ← match ← TestSupport.requestFlush runtime with
+    | .ok ticket => pure ticket
+    | .error error => fail s!"reentrant clock flush request failed: {repr error}"
+  let observed ← IO.mkRef (#[] : Array Nat)
+  inspect.set do
+    let state ← BatchProcessor.snapshot runtime
+    observed.modify (·.push state.pending)
+  expect (← TestSupport.pumpScheduledOne runtime) "reentrant clock batch selection"
+  expectEq (← observed.get)[0]? (some 1) "clock missed the pending batch"
+  observed.set #[]
+  match ← TestSupport.awaitFlushUntil runtime ticket 10 with
+  | .ok report => expectEq report.acknowledged 1 "reentrant clock acknowledgement"
+  | .error error => fail s!"reentrant clock flush failed: {repr error}"
+  expectEq (← observed.get) #[0] "flush clock missed the settled batch"
+  inspect.set (pure ())
+  expectCloseOk (← BatchProcessor.close runtime) "reentrant clock close"
+
 private def testClockBackendAndSleepFailures : IO Unit := do
   let clockScheduler ← ManualScheduler.create
   -- First admission stamps the batching window and pump observes due work;
@@ -408,7 +435,7 @@ private def testOverDeadlineBackendCannotWin : IO Unit := do
     send := fun _ _ => do
       calls.modify (· + 1)
       scheduler.now.modify (· + 10_001)
-      pure .success
+      pure { outcome := .success }
     close := pure (.ok ())
   }
   let runtime ← TestSupport.createManual deterministicEncoder backend scheduler.effects
@@ -593,7 +620,7 @@ private def testConcurrentCloseJoinsOnce : IO Unit := do
   let scheduler ← ManualScheduler.create
   let closeCalls ← IO.mkRef 0
   let backend : Backend := {
-    send := fun _ _ => pure .success
+    send := fun _ _ => pure { outcome := .success }
     close := do
       closeCalls.modify (· + 1)
       IO.sleep 10
@@ -628,7 +655,7 @@ private def testConcurrentCloseJoinsOnce : IO Unit := do
   let publicationRelease ← IO.Promise.new
   let publicationCloseCalls ← IO.mkRef 0
   let publicationBackend : Backend := {
-    send := fun _ _ => pure .success
+    send := fun _ _ => pure { outcome := .success }
     close := do
       publicationCloseCalls.modify (· + 1)
       publicationEntered.resolve ()
@@ -697,6 +724,21 @@ private def testBackendCloseFailureRetainsRuntime : IO Unit := do
   expect cached.channelOwned
     "cached backend close failure erased the logical channel owner"
 
+private def testPendingCloseThenAmbiguousFailure : IO Unit := do
+  let attempts ← IO.mkRef 0
+  let backend : Backend := {
+    send := fun _ _ => fail "unexpected export during close"
+    close := do
+      attempts.modify (· + 1)
+      if (← attempts.get) == 1 then return .error .pending
+      throw (IO.userError "ambiguous close")
+  }
+  let runtime ← TestSupport.createManual deterministicEncoder backend .production
+  expectCloseError (← BatchProcessor.close runtime) .backendClosePending "pending cleanup"
+  for _ in [:2] do
+    expectCloseError (← BatchProcessor.close runtime) .backendCloseFailed "ambiguous cleanup"
+  expectEq (← attempts.get) 2 "ambiguous cleanup reused pending authorization"
+
 private def testOpenFailureRetainsExactOwner : IO Unit := do
   let allocationScheduler ← ManualScheduler.create
   let allocationRecorder ← BackendRecorder.create
@@ -751,6 +793,7 @@ def run : IO Unit := do
   testEncoderFailureSettlesUnknown
   testNaNValuesDoNotPreventClaim
   testPreparedBatchTracksExactPrefix
+  testReentrantClock
   testClockBackendAndSleepFailures
   testOverDeadlineBackendCannotWin
   testForceFlushTimeout
@@ -759,6 +802,7 @@ def run : IO Unit := do
   testWorkerFatalAndSleepingClose
   testConcurrentCloseJoinsOnce
   testBackendCloseFailureRetainsRuntime
+  testPendingCloseThenAmbiguousFailure
   testOpenFailureRetainsExactOwner
 
 end OpenTelemetry.SDK.Logs.Test.BatchProcessor

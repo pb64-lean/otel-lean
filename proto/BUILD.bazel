@@ -3,6 +3,25 @@ load("@rules_lean_grpc//:defs.bzl", "lean_proto_library")
 package(default_visibility = ["//visibility:public"])
 
 lean_proto_library(
+    name = "google_any_lean",
+    proto = "@protobuf//:any_proto",
+    module_prefix = "Google.Protobuf",
+)
+
+lean_proto_library(
+    name = "google_rpc_status_lean",
+    proto = "@googleapis//google/rpc:status_proto",
+    module_prefix = "Google.Rpc",
+    proto_deps = [":google_any_lean"],
+)
+
+lean_proto_library(
+    name = "google_rpc_error_details_lean",
+    proto = "@googleapis//google/rpc:error_details_proto",
+    module_prefix = "Google.Rpc",
+)
+
+lean_proto_library(
     name = "otlp_common_lean",
     proto = "@opentelemetry-proto//:common_proto",
     module_prefix = "OtlpProto",

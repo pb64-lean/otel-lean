@@ -1,13 +1,39 @@
-load("@rules_lean//lean:defs.bzl", "lean_test")
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 
 package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "retry_details",
+    testonly = True,
+    srcs = ["RetryDetails.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        "//lean/OpenTelemetry/Export/Otlp/Grpc:retry",
+        "//proto:google_rpc_error_details_lean",
+        "//proto:google_rpc_status_lean",
+    ],
+)
 
 lean_test(
     name = "logs_test",
     srcs = ["Logs.lean"],
     size = "small",
     strip_module_prefix = "lean",
-    deps = ["//lean/OpenTelemetry/Export/Otlp/Grpc:logs"],
+    deps = [
+        ":retry_details",
+        "//lean/OpenTelemetry/Export/Otlp/Grpc:logs",
+    ],
+)
+
+lean_test(
+    name = "signals_test",
+    srcs = ["Signals.lean"],
+    size = "small",
+    strip_module_prefix = "lean",
+    deps = [
+        ":retry_details",
+        "//lean/OpenTelemetry/Export/Otlp/Grpc:signals",
+    ],
 )
 
 lean_test(
@@ -20,6 +46,7 @@ lean_test(
         "@rules_lean_grpc//:Test/Fixtures/Tls/server_key.raw",
     ],
     deps = [
+        ":retry_details",
         "//lean/OpenTelemetry/Export/Otlp/Grpc:logs",
         "//lean/OpenTelemetry/Export/Otlp/Grpc:signals",
         "//lean/OpenTelemetry/SDK:metrics",

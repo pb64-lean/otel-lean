@@ -3,10 +3,23 @@ load("@rules_lean//lean:defs.bzl", "lean_library")
 package(default_visibility = ["//visibility:public"])
 
 lean_library(
+    name = "retry",
+    srcs = ["Retry.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        "//lean/OpenTelemetry/SDK/Logs:batch",
+        "//proto:google_rpc_error_details_lean",
+        "//proto:google_rpc_status_lean",
+        "@rules_lean_grpc//:grpc_lean",
+    ],
+)
+
+lean_library(
     name = "signals",
     srcs = ["Signals.lean"],
     strip_module_prefix = "lean",
     deps = [
+        ":retry",
         "//lean/OpenTelemetry/Export/Otlp:signals",
         "//lean/OpenTelemetry/SDK:trace",
         "@rules_lean_grpc//:grpc_lean",
@@ -18,6 +31,7 @@ lean_library(
     srcs = ["Logs.lean"],
     strip_module_prefix = "lean",
     deps = [
+        ":retry",
         "//lean/OpenTelemetry/Export/Otlp:logs",
         "//lean/OpenTelemetry/SDK/Logs:batch_processor",
         "@rules_lean_grpc//:grpc_lean",

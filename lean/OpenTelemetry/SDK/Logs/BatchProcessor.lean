@@ -23,9 +23,9 @@ batch-wide deadline. Its implementation must bound all work by that duration.
 Shutdown is fail closed. The first closer stops admission and joins the exact
 worker. Unexpected worker or scheduler failure moves the model to draining,
 settles every owned record as outcome-unknown, and releases the worker owner.
-The backend close boundary is invoked exactly once. A non-clean lower result
-stays retained in this runtime, and every later close joins the same fixed
-result.
+Concurrent closers join one bounded observation. Only an explicitly pending
+backend close permits another observation of the same cleanup generation.
+Terminal results and ambiguous failures stay cached.
 -/
 
 namespace OpenTelemetry.SDK.Logs.BatchProcessor
@@ -50,15 +50,21 @@ theorem worker_wake_is_one_second :
 structure Encoder where
   encode : List LogEvent → Except Unit ByteArray
 
-/--
-The exact transport capability. `close` is consumed logically on its first
-invocation even when it raises or returns an error. The runtime never invokes
-the backend again after a non-clean result; any still-running lower close or
-unpublished lower driver custody remains enclosed by this exact capability.
--/
+/-- Timing hints affect scheduling only after the kernel authorizes a retry. -/
+structure SendResult where
+  outcome : ExportOutcome
+  retryDelayNs? : Option Nat := none
+
+inductive BackendCloseError where
+  /-- The same close generation can safely be driven or observed again. -/
+  | pending
+  /-- Terminal failure or unknown custody. Never repeat the effect. -/
+  | failed
+
+/-- A thrown close is ambiguous and is cached like `.failed`. -/
 structure Backend where
-  send : ByteArray → Nat → IO ExportOutcome
-  close : IO (Except Unit Unit)
+  send : ByteArray → Nat → IO SendResult
+  close : IO (Except BackendCloseError Unit)
 
 /-- Clock, delay, jitter, and deterministic allocation-failure seams. -/
 structure Scheduler where
@@ -133,6 +139,7 @@ private abbrev WorkerTask := Task (Except IO.Error Unit)
 
 inductive CloseError where
   | workerFailed
+  | backendClosePending
   | backendCloseFailed
   | supervisorInvariant
 deriving BEq, DecidableEq
@@ -141,6 +148,7 @@ namespace CloseError
 
 def render : CloseError → String
   | .workerFailed => "OpenTelemetry log worker cleanup failed"
+  | .backendClosePending => "OpenTelemetry log backend cleanup is still pending"
   | .backendCloseFailed => "OpenTelemetry log backend cleanup failed"
   | .supervisorInvariant => "OpenTelemetry log supervisor invariant failed"
 
@@ -151,31 +159,29 @@ instance : ToString CloseError := ⟨CloseError.render⟩
 instance : Repr CloseError where
   reprPrec error _ := Std.Format.text error.render
 
+/-- Each bounded observation retains its own task and immutable joined result. -/
+private structure CloseAttempt where
+  completion : IO.Promise (Except CloseError Unit)
+  task : IO.Promise WorkerTask
+
+private abbrev CloseState := Std.Mutex (Option CloseAttempt)
+
 structure Runtime where
   private mk ::
   private shared : Shared
   /-- `none` is used only by allocation-failure and deterministic seams. -/
   private worker : Option WorkerTask
-  /-- Published before allocating the detached close owner. -/
-  private closeClaimed : Std.Mutex Bool
-  /-- Immutable joined result of the detached close owner. -/
-  private closeCompletion : IO.Promise (Option (Except CloseError Unit))
-  /-- Exact detached owner retained for its whole scheduled lifetime. -/
-  private closeTask : IO.Promise WorkerTask
+  private closeState : CloseState
 
 inductive OpenError where
   | runtimeAllocation
   | workerTask
 deriving BEq, DecidableEq, Repr
 
-/--
-Opaque retained cleanup custody. An ambiguous backend has already had its one
-close effect attempted; retaining it proves non-erasure but never authorizes a
-retry. A retained runtime joins its cached close result.
--/
+/-- Retain the exact close capability and its observation state across rollback. -/
 private inductive RetainedOwnerKind where
   | runtime (owner : Runtime)
-  | ambiguousBackend (owner : Backend)
+  | backend (owner : Backend) (state : CloseState)
 
 structure RetainedOwner where
   private mk ::
@@ -241,8 +247,15 @@ private def beginDraining (shared : Shared) : IO Unit :=
 private def beginFailedDraining (shared : Shared) : IO Unit :=
   beginDrainingWithFailure shared true
 
-/-- Select a due authoritative prefix without running encoder work in-lock. -/
-private def nextWork (shared : Shared) : IO Work :=
+/-- Sample the injected clock outside the queue lock, only for pending work. -/
+private def nextWork (shared : Shared) : IO Work := do
+  let needsClock ← shared.kernel.atomically do
+    let state ← get
+    pure (state.inFlight?.isNone && state.pendingCount != 0)
+  let now? ← if needsClock then
+    some <$> shared.scheduler.monotonicMilliseconds
+  else
+    pure none
   shared.kernel.atomically do
     let state ← get
     match state.inFlight? with
@@ -276,7 +289,8 @@ private def nextWork (shared : Shared) : IO Work :=
             | some cutoff => decide (state.clearedCount < cutoff)
           let immediate := state.phase == Phase.draining ||
             maximumBatchSize ≤ pendingCount || forcePartial
-          let now ← shared.scheduler.monotonicMilliseconds
+          -- A first admission racing the probe needs a fresh clock sample.
+          let some now := now? | pure .progress
           let due ← if immediate then
             pure true
           else
@@ -360,11 +374,11 @@ private def safeNow (shared : Shared) : IO (Option Nat) :=
 
 private def safeExport
     (shared : Shared) (dispatch : Dispatch) (remaining : Nat) :
-    IO ExportOutcome :=
+    IO SendResult :=
   try
     shared.backend.send dispatch.bytes remaining
   catch _ =>
-    pure .exception
+    pure { outcome := .exception }
 
 private def retryDelay
     (shared : Shared) (window : RetryDelay) : IO Nat := do
@@ -380,45 +394,46 @@ private def retryDelay
     pure window.lowerInclusiveMilliseconds
 
 private partial def runDispatchUntilSettled
-    (shared : Shared) (dispatch : Dispatch) (absoluteDeadline : Nat) :
-    IO Unit := do
+    (shared : Shared) (dispatch : Dispatch) (absoluteDeadline : Nat)
+    (retryAt : Nat := 0) : IO Unit := do
   let some now ← safeNow shared
     | discard <| deliver shared dispatch .exception
-  if absoluteDeadline ≤ now then
+  if now < retryAt then
+    -- An early wake or a broken clock must not authorize premature replay.
+    discard <| deliver shared dispatch .exception
+  else if absoluteDeadline ≤ now then
     discard <| deliver shared dispatch .overallDeadlineExpired
   else
-    let outcome ← safeExport shared dispatch (absoluteDeadline - now)
+    let result ← safeExport shared dispatch (absoluteDeadline - now)
     let some completedAt ← safeNow shared
       | discard <| deliver shared dispatch .exception
     let effective :=
       if absoluteDeadline ≤ completedAt then
         ExportOutcome.overallDeadlineExpired
       else
-        outcome
+        result.outcome
     match ← deliver shared dispatch effective with
     | .retry retried =>
         match retried.retryDelay with
         | none => discard <| deliver shared retried .exception
         | some window =>
-            let delay ← retryDelay shared window
+            -- Round up so even a fractional millisecond cannot shorten a hint.
+            let hint := (result.retryDelayNs?.getD 0 + 999_999) / 1_000_000
+            let delay := max hint (← retryDelay shared window)
             let some beforeSleep ← safeNow shared
               | discard <| deliver shared retried .exception
-            if absoluteDeadline ≤ beforeSleep then
+            if absoluteDeadline ≤ beforeSleep + delay then
               discard <| deliver shared retried .overallDeadlineExpired
             else
-              let remaining := absoluteDeadline - beforeSleep
-              let boundedDelay := min delay remaining
               let slept ← try
-                shared.scheduler.sleepMilliseconds boundedDelay
+                shared.scheduler.sleepMilliseconds delay
                 pure true
               catch _ =>
                 pure false
               if !slept then
                 discard <| deliver shared retried .exception
-              else if remaining ≤ delay then
-                discard <| deliver shared retried .overallDeadlineExpired
               else
-                runDispatchUntilSettled shared retried absoluteDeadline
+                runDispatchUntilSettled shared retried absoluteDeadline (beforeSleep + delay)
     | _ => pure ()
 
 private def processDispatch (shared : Shared) (dispatch : Dispatch) : IO Unit := do
@@ -505,8 +520,7 @@ private def createUnstarted
     forceCutoff := ← IO.mkRef none
     workerFailed := ← IO.mkRef false
   }
-  pure (.mk shared none (← Std.Mutex.new false) (← IO.Promise.new)
-    (← IO.Promise.new))
+  pure (.mk shared none (← Std.Mutex.new none))
 
 def emit
     (runtime : Runtime) (source : EmissionSource) (event : LogEvent) :
@@ -548,29 +562,22 @@ def snapshot (runtime : Runtime) : IO RenderableState :=
   runtime.shared.kernel.atomically do
     pure (State.renderable (← get))
 
-private def closeBackend (runtime : Runtime) : IO (Except CloseError Unit) := do
-  let result : Except Unit Unit ← try
-    runtime.shared.backend.close
+private def closeBackend (backend : Backend) : IO (Except CloseError Unit) := do
+  try
+    match ← backend.close with
+    | .ok () => return .ok ()
+    | .error .pending => return .error .backendClosePending
+    | .error .failed => return .error .backendCloseFailed
   catch _ =>
-    pure (Except.error ())
-  match result with
-  | Except.error () => pure (Except.error .backendCloseFailed)
-  | Except.ok () =>
-      runtime.shared.kernel.atomically do
-        let state ← get
-        match state.channel? with
-        | none => pure (Except.ok ())
-        | some owner =>
-            let transition := step state (.channelClosed owner)
-            set transition.state
-            match transition.decision with
-            | .channelReleased => pure (Except.ok ())
-            | _ => pure (Except.error .supervisorInvariant)
+    return .error .backendCloseFailed
 
 private def finishClosed (runtime : Runtime) : IO (Except CloseError Unit) :=
   runtime.shared.kernel.atomically do
     let state ← get
-    let transition := step state .finishClose
+    let some owner := state.channel? | return .error .supervisorInvariant
+    let released := step state (.channelClosed owner)
+    let .channelReleased := released.decision | return .error .supervisorInvariant
+    let transition := step released.state .finishClose
     set transition.state
     match transition.decision with
     | .closeCompleted =>
@@ -600,7 +607,7 @@ private def performClose (runtime : Runtime) : IO (Except CloseError Unit) := do
   if state.resident != 0 || state.workerOwned then
     pure (.error .workerFailed)
   else
-    match ← closeBackend runtime with
+    match ← closeBackend runtime.shared.backend with
     | .error error => pure (.error error)
     | .ok () =>
         match ← finishClosed runtime with
@@ -611,17 +618,17 @@ private def performClose (runtime : Runtime) : IO (Except CloseError Unit) := do
             else
               pure (.ok ())
 
-private def runCloseOwner (runtime : Runtime) : IO Unit := do
+private def runCloseOwner (state : CloseState) (attempt : CloseAttempt)
+    (action : IO (Except CloseError Unit)) : IO Unit := do
   let result ← try
-    performClose runtime
+    action
   catch _ =>
     pure (.error .supervisorInvariant)
-  runtime.closeCompletion.resolve (some result)
-
-private def awaitClose (runtime : Runtime) : IO (Except CloseError Unit) := do
-  let some (some result) ← IO.wait runtime.closeCompletion.result?
-    | pure (.error .supervisorInvariant)
-  pure result
+  state.atomically do
+    -- Existing waiters still hold this exact attempt. Only a later caller
+    -- may claim another observation, and only on explicit pending evidence.
+    if let .error .backendClosePending := result then set (none : Option CloseAttempt)
+    attempt.completion.resolve result
 
 /--
 Idempotent joined close. The claim is published before task allocation, and a
@@ -629,23 +636,23 @@ dedicated owner publishes one immutable completion. If task allocation fails,
 the claiming caller becomes the synchronous fallback owner; no caller
 cancellation can abandon a successfully spawned cleanup task.
 -/
-def close (runtime : Runtime) : IO (Except CloseError Unit) := do
-  let claimed ← runtime.closeClaimed.atomically do
-    if ← get then
-      pure false
-    else
-      set true
-      pure true
+private def observeClose (state : CloseState) (scheduler : Scheduler)
+    (action : IO (Except CloseError Unit)) : IO (Except CloseError Unit) := do
+  let (attempt, claimed) ← state.atomically do
+    if let some current ← get then return (current, false)
+    let attempt : CloseAttempt := ⟨← IO.Promise.new, ← IO.Promise.new⟩
+    set (some attempt)
+    return (attempt, true)
   if claimed then
     let spawned : Except IO.Error (WorkerTask × Std.CancellationToken) ← try
-      runtime.shared.scheduler.beforeCloseTask
+      scheduler.beforeCloseTask
       let published ← Std.CancellationToken.new
       let owner ← IO.asTask (do
         -- Cleanup cannot begin until its exact scheduled task is retained by
         -- the runtime, even if the deterministic publication seam pauses.
         let waiter ← published.wait
         waiter.block
-        runCloseOwner runtime) Task.Priority.dedicated
+        runCloseOwner state attempt action) Task.Priority.dedicated
       pure (Except.ok (owner, published))
     catch error =>
       pure (Except.error error)
@@ -654,16 +661,22 @@ def close (runtime : Runtime) : IO (Except CloseError Unit) := do
         -- The failure seam is observational: it cannot erase the exact owner
         -- or authorize a duplicate inline close.
         try
-          runtime.shared.scheduler.beforeCloseTaskPublication
+          scheduler.beforeCloseTaskPublication
         catch _ =>
           pure ()
         -- Promise resolution is the nonthrowing custody transfer. Release the
         -- gate only after the exact task handle is structurally retained.
-        runtime.closeTask.resolve owner
+        attempt.task.resolve owner
         discard <| OpenTelemetry.Internal.CancellationToken.cancel
           published .shutdown
-    | .error _ => runCloseOwner runtime
-  awaitClose runtime
+    | .error _ => runCloseOwner state attempt action
+  let some result ← IO.wait attempt.completion.result?
+    | return .error .supervisorInvariant
+  return result
+
+/-- Join cleanup or resume a pending observation of the same close generation. -/
+def close (runtime : Runtime) : IO (Except CloseError Unit) :=
+  observeClose runtime.closeState runtime.shared.scheduler (performClose runtime)
 
 def openWith
     (encoder : Encoder)
@@ -676,14 +689,12 @@ def openWith
   catch error => pure (Except.error error)
   match allocated with
   | .error _ =>
-      let cleanup : Except Unit Unit ← try
-        backend.close
-      catch _ =>
-        pure (.error ())
+      let state ← Std.Mutex.new none
+      let cleanup ← observeClose state scheduler (closeBackend backend)
       pure (.error {
         error := .runtimeAllocation
         retained := if cleanup.isOk then none
-          else some (.mk (.ambiguousBackend backend))
+          else some (.mk (.backend backend state))
       })
   | .ok unstarted =>
       let spawned : Except IO.Error WorkerTask ← try
@@ -712,7 +723,7 @@ namespace RetainedOwner
 def close (retained : RetainedOwner) : IO (Except CloseError Unit) :=
   match retained.kind with
   | .runtime owner => BatchProcessor.close owner
-  | .ambiguousBackend _ => pure (.error .backendCloseFailed)
+  | .backend backend state => observeClose state .production (closeBackend backend)
 
 end RetainedOwner
 
@@ -760,15 +771,7 @@ private partial def awaitFlush
   let observation : Except FlushError (Option FlushReport) ←
       runtime.shared.kernel.atomically do
     let state ← get
-    let now? ← try
-      pure (some (← runtime.shared.scheduler.monotonicMilliseconds))
-    catch _ =>
-      pure none
-    let some now := now?
-      | pure (.error .clockFailed)
-    if absoluteDeadline ≤ now then
-      pure (.error .timedOut)
-    else if OpenTelemetry.SDK.Logs.Batch.flushComplete state ticket then
+    if OpenTelemetry.SDK.Logs.Batch.flushComplete state ticket then
       let rendered := state.renderable
       pure (.ok (some {
         cutoff := ticket.cutoff
@@ -782,6 +785,9 @@ private partial def awaitFlush
       pure (.error .workerStopped)
     else
       pure (.ok none)
+  -- Deadline wins even if completion became visible while acquiring the lock.
+  let some now ← safeNow runtime.shared | return .error .clockFailed
+  if absoluteDeadline ≤ now then return .error .timedOut
   match observation with
   | .error error => pure (.error error)
   | .ok (some report) => pure (.ok report)
@@ -887,7 +893,9 @@ def awaitFlushUntil
 
 /-- Whether the runtime retains the exact detached close-task owner. -/
 def hasRetainedCloseTask (runtime : Runtime) : IO Bool :=
-  runtime.closeTask.isResolved
+  runtime.closeState.atomically do
+    let some attempt ← get | return false
+    attempt.task.isResolved
 
 end TestSupport
 

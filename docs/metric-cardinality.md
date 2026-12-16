@@ -14,8 +14,10 @@ collection and shutdown retain cumulative data and series order.
 for every state reachable through creation, registration, recording, rejection,
 collection, and shutdown. The provider executes those pure transitions under
 its mutex. State construction requires erased proofs of instrument and series
-bounds; the stored representation remains an array of exported metric data.
-Collection returns that array without rebuilding it.
+bounds. Collection and shutdown capture the array under the mutex, then update
+the end times of cumulative points outside the mutex. Gauges retain their sample
+times. `Cardinality.atCollectionTime` proves this transformation preserves the
+instrument and series bounds.
 
 The proof covers cardinality and overflow identity. Floating-point arithmetic,
 clock behavior, and the native mutex implementation are outside its scope.

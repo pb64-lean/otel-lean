@@ -1,4 +1,5 @@
 import OpenTelemetry.Export.Otlp.Signals
+import OpenTelemetry.Export.Otlp.Grpc.Retry
 import OpenTelemetry.SDK.Trace
 import Grpc.ManagedChannel
 import Std.Async.Timer
@@ -20,13 +21,16 @@ def Client.ofManagedChannel (channel : _root_.Grpc.ManagedChannel _root_.Grpc.Cl
       method (fun input => Except.ok input : ByteArray → Except Unit ByteArray) decode bytes
 }
 
-private def deadlineTask (timeout : Nat) (cancel disarm : _root_.Grpc.Cancellation) : IO Unit := do
+private def deadlineTask (timeout : Nat) (cancel disarm : _root_.Grpc.Cancellation) : IO Bool := do
   let sleeper ← (Std.Async.Sleep.mk (Std.Time.Millisecond.Offset.ofNat timeout)).block
   let expired ← (Std.Async.Selectable.one #[
     .case disarm.selector fun _ => pure false,
     .case sleeper.selector fun _ => pure true
   ]).block
-  if expired then cancel.cancel
+  if !expired then return false
+  -- Grpc.Cancellation.cancel discards the atomic winner flag. Use the same
+  -- operation and keep that flag so an owner cancellation cannot be relabeled.
+  cancel.casesOn fun token _ => _root_.Http2.CancellationToken.cancel token
 
 /-- One real bounded call, including lazy connection acquisition. The local
 deadline task is always disarmed and joined before this operation returns. -/
@@ -40,31 +44,45 @@ def Client.send (client : Client) (method : _root_.Grpc.MethodName) (decode : De
   let result ← try client.invoke method decode deadline cancel bytes
     catch _ => pure (.error .actionFailed)
   disarm.cancel
-  match ← IO.wait timer with
-  | .error _ => return .error .actionFailed
-  | .ok () => return result
+  -- Only cancellation issued by this timer represents a retryable timeout.
+  -- Keep explicit owner cancellation and completed RPC results intact.
+  match ← IO.wait timer, result with
+  | .error _, _ => return .error .actionFailed
+  | .ok true, .error .ownerCancelled => return .error .localDeadlineExceeded
+  | _, _ => return result
 
 private def outcome (result : Except _root_.Grpc.CallError Result) : Outcome :=
   match result with
   | .ok response => if response.partialSuccess then .partialSuccess response.rejected else .success
-  | .error (.rpc status _) =>
-      match status.code with
-      | .unavailable | .resourceExhausted | .deadlineExceeded | .aborted =>
-          .retryable "retryable OTLP status"
-      | _ => .permanentFailure "non-retryable OTLP status"
+  | .error (.rpc status details) =>
+      let result := Retry.classify status.code details
+      if result.retryable then
+        .retryable "retryable OTLP status" result.retryDelayNs?
+      else .permanentFailure "non-retryable OTLP status"
   | .error .actionFailed | .error .callActionFailed | .error .localDeadlineExceeded =>
       .retryable "ambiguous OTLP transport failure"
   | .error _ => .permanentFailure "OTLP ownership or codec failure"
 
+private def Client.exportTraces (client : Client) [budget : SDK.Trace.ExportBudget] (timeoutMilliseconds : Nat)
+    (resource : Resource) (spans : Array Trace.SpanData) : IO Outcome := do
+  let now ← budget.monotonicNanoseconds
+  let transportDeadline := now + timeoutMilliseconds * 1_000_000
+  let deadline := min transportDeadline (budget.deadlineNs?.getD transportDeadline)
+  let expired : Outcome := .retryable "trace export deadline expired"
+  if now ≥ deadline then return expired
+  match OpenTelemetry.Export.Otlp.Signals.encodeTraces resource spans with
+  | .error detail => return .permanentFailure detail
+  | .ok bytes =>
+      let remaining := deadline - (← budget.monotonicNanoseconds)
+      if remaining == 0 then return expired
+      let result ← client.send
+        _root_.opentelemetry.proto.collector.trace.v1.TraceService.ExportMethod
+        OpenTelemetry.Export.Otlp.Signals.decodeTraceResponse bytes ((remaining + 999_999) / 1_000_000)
+      return outcome result
+
 def Client.traceExporter (client : Client) (timeoutMilliseconds : Nat := 10000) : SDK.Trace.Exporter := {
-  exportBatch := fun resource spans => do
-    match OpenTelemetry.Export.Otlp.Signals.encodeTraces resource spans with
-    | .error detail => return .permanentFailure detail
-    | .ok bytes =>
-        let result ← client.send
-          _root_.opentelemetry.proto.collector.trace.v1.TraceService.ExportMethod
-          OpenTelemetry.Export.Otlp.Signals.decodeTraceResponse bytes timeoutMilliseconds
-        return outcome result
+  exportBatch := client.exportTraces timeoutMilliseconds
+  timeoutMilliseconds
 }
 
 /-- Cumulative metrics can be re-exported without resetting or losing samples.

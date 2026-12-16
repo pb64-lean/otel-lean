@@ -1,6 +1,7 @@
 module
 
 public import OpenTelemetry.Export.Otlp.Logs
+public import OpenTelemetry.Export.Otlp.Grpc.Retry
 public import OpenTelemetry.SDK.Logs.BatchProcessor
 import all OpenTelemetry.SDK.Logs.BatchProcessor
 public import Grpc.ManagedChannel
@@ -33,35 +34,21 @@ abbrev ExportOutcome := OpenTelemetry.SDK.Logs.Batch.ExportOutcome
 abbrev StatusCode := OpenTelemetry.SDK.Logs.Batch.StatusCode
 abbrev Encoder := OpenTelemetry.SDK.Logs.BatchProcessor.Encoder
 abbrev Backend := OpenTelemetry.SDK.Logs.BatchProcessor.Backend
+abbrev SendResult := OpenTelemetry.SDK.Logs.BatchProcessor.SendResult
+abbrev BackendCloseError := OpenTelemetry.SDK.Logs.BatchProcessor.BackendCloseError
 abbrev Scheduler := OpenTelemetry.SDK.Logs.BatchProcessor.Scheduler
 abbrev Runtime := OpenTelemetry.SDK.Logs.BatchProcessor.Runtime
 abbrev OpenFailure := OpenTelemetry.SDK.Logs.BatchProcessor.OpenFailure
 
-/-- Total projection from gRPC status codes into the batch supervisor model. -/
-def statusCode : _root_.Grpc.Code → StatusCode
-  | .ok => .ok
-  | .cancelled => .cancelled
-  | .unknown => .unknown
-  | .invalidArgument => .invalidArgument
-  | .deadlineExceeded => .deadlineExceeded
-  | .notFound => .notFound
-  | .alreadyExists => .alreadyExists
-  | .permissionDenied => .permissionDenied
-  | .resourceExhausted => .resourceExhausted
-  | .failedPrecondition => .failedPrecondition
-  | .aborted => .aborted
-  | .outOfRange => .outOfRange
-  | .unimplemented => .unimplemented
-  | .internal => .internal
-  | .unavailable => .unavailable
-  | .dataLoss => .dataLoss
-  | .unauthenticated => .unauthenticated
+/-- Raw peer code, independent of the optional rich status details. -/
+def statusCode (code : _root_.Grpc.Code) : StatusCode :=
+  (Retry.classify code none).code
 
 namespace Error
 
-/-- Peer status code without retaining or rendering its description. -/
+/-- Project the peer status and retry signal without retaining its description. -/
 def statusCode? : Error → Option StatusCode
-  | .rpc status _ => some (Logs.statusCode status.code)
+  | .rpc status details => some (Retry.classify status.code details).code
   | _ => none
 
 /-!
@@ -70,13 +57,18 @@ delivery is at-least-once, so replay after an ambiguous call may duplicate a
 record but does not violate an exactly-once mutation contract.  Cleanup and
 supervisor uncertainty remain terminal exceptions.
 -/
-def toOutcome : Error → ExportOutcome
-  | .rpc status _ => .status (Logs.statusCode status.code)
+def toSendResult : Error → SendResult
+  | .rpc status details =>
+      let result := Retry.classify status.code details
+      { outcome := .status result.code, retryDelayNs? := result.retryDelayNs? }
   | .actionFailed
-  | .callActionFailed => .status .unavailable
+  | .callActionFailed => { outcome := .status .unavailable }
   | .localDeadlineExceeded
-  | .ownerCancelled => .overallDeadlineExpired
-  | _ => .exception
+  | .ownerCancelled => { outcome := .overallDeadlineExpired }
+  | _ => { outcome := .exception }
+
+def toOutcome (error : Error) : ExportOutcome :=
+  error.toSendResult.outcome
 
 end Error
 
@@ -154,10 +146,21 @@ def remainingDeadlineSeconds (remainingMilliseconds : Nat) : Nat :=
 private def closeManagedChannelWithin
     {ChannelResource : Type}
     (channel : _root_.Grpc.ManagedChannel ChannelResource)
-    (milliseconds : Nat) : IO (Except Unit Unit) := do
-  match ← _root_.Grpc.ManagedChannel.closeWithin channel milliseconds with
-  | .settled (.ok ()) => pure (.ok ())
-  | .settled (.error _) | .stillClosing | .needsDriver => pure (.error ())
+    (milliseconds : Nat) : IO (Except BackendCloseError Unit) := do
+  let deadline := (← IO.monoMsNow) + milliseconds
+  let mut backoff := 1
+  repeat
+    match ← channel.awaitCloseUntil deadline with
+    | .settled (.ok ()) => return .ok ()
+    | .settled (.error _) => return .error .failed
+    | .stillClosing => return .error .pending
+    | .needsDriver =>
+        -- No driver was published. Retake this same generation's restored
+        -- ownership within the original budget, without retrying cleanup.
+        if deadline ≤ (← IO.monoMsNow) + backoff then return .error .pending
+        IO.sleep (UInt32.ofNat backoff)
+        if deadline ≤ (← IO.monoMsNow) then return .error .pending
+        backoff := min 100 (2 * backoff)
 
 private def cancelAfter
     (remainingMilliseconds : Nat)
@@ -181,13 +184,13 @@ def outcomeOfExportResult (response : ExportResult) : ExportOutcome :=
 
 private def send
     (client : Client)
-    (bytes : ByteArray) (remainingMilliseconds : Nat) : IO ExportOutcome := do
+    (bytes : ByteArray) (remainingMilliseconds : Nat) : IO SendResult := do
   if remainingMilliseconds == 0 then
-    pure .overallDeadlineExpired
+    pure { outcome := .overallDeadlineExpired }
   else
     let seconds := remainingDeadlineSeconds remainingMilliseconds
     let some deadline := _root_.Grpc.RpcDeadline.ofSeconds? seconds
-      | pure .exception
+      | pure { outcome := .exception }
     let cancellation ← _root_.Grpc.Cancellation.create
     let disarm ← _root_.Grpc.Cancellation.create
     let timer : Except IO.Error TimerTask ← try
@@ -197,7 +200,7 @@ private def send
     catch error =>
       pure (Except.error error)
     match timer with
-    | .error _ => pure .exception
+    | .error _ => pure { outcome := .exception }
     | .ok owner =>
         let result : Except Error ExportResult ← try
           client.exportLogs deadline (some cancellation) bytes
@@ -205,11 +208,11 @@ private def send
           pure (.error .actionFailed)
         disarm.cancel
         match ← IO.wait owner with
-        | .error _ => pure .exception
+        | .error _ => pure { outcome := .exception }
         | .ok () =>
             match result with
-            | .error error => pure error.toOutcome
-            | .ok response => pure (outcomeOfExportResult response)
+            | .error error => pure error.toSendResult
+            | .ok response => pure { outcome := outcomeOfExportResult response }
 
 private def encoder (resource : OpenTelemetry.Resource) : Encoder := {
   encode := fun records =>
@@ -225,9 +228,8 @@ private def encoder (resource : OpenTelemetry.Resource) : Encoder := {
 Create a dedicated lazy OTLP channel and transfer its close capability to a
 transport-neutral batch processor.  Millisecond cancellation spans lazy
 initialization and each RPC; gRPC's ceiling timeout is a peer/local fallback.
-A bounded nonterminal channel-close observation is reported as backend-close
-failure, causing the processor to retain exact cleanup custody without
-authorizing a second close attempt.
+Each close observes the same channel generation within one monotonic budget.
+Pending cleanup at expiry remains owned and can be resumed by the next close.
 -/
 def create
     (resource : OpenTelemetry.Resource)
@@ -252,14 +254,14 @@ namespace TestSupport
 /-- Exercise the exact production deadline/cancellation wrapper. -/
 def send
     (client : Client) (bytes : ByteArray) (remainingMilliseconds : Nat) :
-    IO ExportOutcome :=
+    IO SendResult :=
   Logs.send client bytes remainingMilliseconds
 
 /-- Exercise the exact bounded managed-channel close projection. -/
 def closeManagedChannelWithin
     {ChannelResource : Type}
     (channel : _root_.Grpc.ManagedChannel ChannelResource)
-    (milliseconds : Nat) : IO (Except Unit Unit) :=
+    (milliseconds : Nat) : IO (Except BackendCloseError Unit) :=
   Logs.closeManagedChannelWithin channel milliseconds
 
 end TestSupport

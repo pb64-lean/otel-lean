@@ -10,7 +10,8 @@ events without imposing an execution runtime.
 `Context.extract`/`inject` handle case-insensitive HTTP/gRPC carrier names,
 duplicate traceparent rejection, lower-case nonzero identifiers, strict v00
 lengths, future-version prefix parsing, W3C tracestate grammar/uniqueness and
-32-entry/512-byte limits. Invalid tracestate is discarded without discarding a
+32-entry/512-byte limits. A missing, malformed, or duplicate traceparent leaves
+the base context intact. Invalid tracestate is discarded without discarding a
 valid parent. Injection replaces propagation fields while retaining unrelated
 metadata. `SpanContext.create?` is the checked identifier boundary.
 
@@ -24,8 +25,11 @@ Non-recording spans still propagate their new context.
 
 Span mutation is serialized, end is idempotent, backwards clock movement cannot
 produce a negative duration, and OK status cannot be overwritten by ERROR.
-Attribute/event/link limits include dropped counts. The default completed-span
-queue is 2048, including in-flight data; flushes export at most 512 spans.
+Span, event, and link attributes share the same key limit and drop accounting.
+Updating an existing key replaces its value even at the limit. Nested key-value
+lists, including those in arrays, discard empty keys and keep the last value
+for each key. Only direct attributes count toward the limit. The default
+queue holds 2048 spans including in-flight data. Each flush exports at most 512.
 No clock, user callback, exporter or network operation runs under the state lock.
 
 `flush` sends one immutable batch and rejects overlapping/reentrant flushes
@@ -44,8 +48,13 @@ and operation wrappers isolate telemetry failures from application outcomes.
 ## Metrics
 
 `SDK.Metrics.Provider` supplies synchronous counter, gauge and explicit-boundary
-histogram instruments. Atomic cumulative snapshots do not reset observations,
-so failed exports do not lose measurements. Registration rejects conflicting
+histogram instruments. Collection captures the cumulative state before reading
+the clock. Counter and histogram intervals share an endpoint no earlier than
+the latest captured sample or the previous endpoint. Shutdown closes admission
+before reading the clock, so a clock failure leaves the provider closed.
+Gauges keep the time of their last sample. OTLP omits a histogram's sum once
+the series has recorded any negative value. Atomic cumulative snapshots retain
+observations across failed exports. Registration rejects conflicting
 names/descriptors/scopes. Names use the portable ASCII letter/alphanumeric/
 underscore subset, excluding generated histogram suffixes; this avoids lossy
 Prometheus normalization collisions. Labels are canonicalized, unique, bounded
@@ -76,7 +85,19 @@ OTLP methods and deterministic protobufs, a default 10-second local cancellation
 deadline that also covers lazy connection setup, and an always-joined timer.
 The application retains channel credentials/TLS configuration and close ownership.
 Collector-controlled error descriptions are never retained in exporter results.
-Partial success and permanent failures are not automatically replayed.
+The exporters share the [OTLP/gRPC retry policy](https://opentelemetry.io/docs/specs/otlp/#failures).
+An export timeout retains the trace batch for retry. A peer `CANCELLED` status
+also permits retry. Explicit local cancellation is terminal. `RESOURCE_EXHAUSTED`
+permits retry only when the matching `google.rpc.Status` contains a decodable
+`google.rpc.RetryInfo` detail. Partial success and permanent failures settle the batch.
+
+For `RESOURCE_EXHAUSTED` and `UNAVAILABLE`, a valid
+[`RetryInfo` delay](https://opentelemetry.io/docs/specs/otlp/#otlpgrpc-throttling)
+sets the earliest replay time. The next trace flush or shutdown waits only
+for the outstanding delay. The wait and all RPCs in that operation share the
+exporter's timeout. If the wait cannot fit, the operation returns an error
+and retains the batch for a later call. A one-shot metrics export returns
+the delay in its retryable outcome for the caller to schedule.
 
 `Export.Prometheus.encode snapshot` returns text exposition for an application's
 HTTP handler; it never opens a hidden listener. Optional Bazel entry points are
@@ -88,6 +109,8 @@ PostgreSQL query spans, and typed-error variants. Supply bounded operation
 names, never raw SQL, URLs, IDs, tokens or payload contents.
 `PoolMetrics.observe` accepts absolute pool statistics; `PoolMetrics.acquire`
 measures a real acquisition without assuming release ownership.
+If the start clock fails, operation and acquisition wrappers skip the duration
+sample. Operation completion counts still reflect the outcome.
 
 Run `bazel run //lean/Example:service` for a complete transport-neutral consumer.
 Use `bazel test //...` for deterministic race/fault/codec tests and the real

@@ -19,11 +19,15 @@ def Operations.create (tracer : Trace.Tracer) (meter : Metrics.Meter)
     monotonicMilliseconds
   }
 
+private def startTime? (clock : IO Nat) : IO (Option Nat) :=
+  try some <$> clock catch _ => pure none
+
 private def Operations.observe (ops : Operations) (system operation outcome : String)
-    (start : Nat) : IO Unit := do
+    (start : Option Nat) : IO Unit := do
   try
     let labels := #[("system", system), ("operation", operation), ("outcome", outcome)]
     let _ ← ops.completed.record 1 labels
+    let some start := start | return
     let duration := ((← ops.monotonicMilliseconds) - start).toFloat / 1000
     let _ ← ops.duration.record duration labels
   catch _ => pure ()
@@ -32,7 +36,7 @@ private def Operations.observe (ops : Operations) (system operation outcome : St
 Instrumentation failures cannot replace the original result or exception. -/
 def Operations.run (ops : Operations) (system operation : String) (kind : Trace.SpanKind)
     (context : Context) (action : Context → IO α) : IO α := do
-  let start ← try ops.monotonicMilliseconds catch _ => pure 0
+  let start ← startTime? ops.monotonicMilliseconds
   try
     let result ← ops.tracer.inSpan operation {
       parent := context, kind,
@@ -56,7 +60,7 @@ def Operations.grpcClient (ops : Operations) (service method : String)
 failed operation even though no IO exception was thrown. -/
 def Operations.runExcept (ops : Operations) (system operation : String) (kind : Trace.SpanKind)
     (context : Context) (action : Context → IO (Except ε α)) : IO (Except ε α) := do
-  let start ← try ops.monotonicMilliseconds catch _ => pure 0
+  let start ← startTime? ops.monotonicMilliseconds
   let span? ← try pure (some (← ops.tracer.start operation {
       parent := context, kind, attributes := #[.string "component.system" system] }))
     catch _ => pure none
@@ -117,11 +121,12 @@ def PoolMetrics.observe (metrics : PoolMetrics) (pool : String) (used idle pendi
 /-- Measure actual acquisition without taking ownership of connection release. -/
 def PoolMetrics.acquire (metrics : PoolMetrics) (pool : String) (acquire : IO α)
     (monotonicMilliseconds : IO Nat := IO.monoMsNow) : IO α := do
-  let start ← try monotonicMilliseconds catch _ => pure 0
+  let start ← startTime? monotonicMilliseconds
   try acquire finally
-    try
-      let elapsed := ((← monotonicMilliseconds) - start).toFloat / 1000
-      let _ ← metrics.wait.record elapsed #[("pool", pool)]
-    catch _ => pure ()
+    if let some start := start then
+      try
+        let elapsed := ((← monotonicMilliseconds) - start).toFloat / 1000
+        let _ ← metrics.wait.record elapsed #[("pool", pool)]
+      catch _ => pure ()
 
 end OpenTelemetry.Instrumentation

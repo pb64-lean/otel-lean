@@ -1,8 +1,10 @@
 import OpenTelemetry.Export.Otlp.Grpc.Logs
+import OpenTelemetry.Export.Otlp.Grpc.Test.RetryDetails
 
 namespace OpenTelemetry.Export.Otlp.Grpc.Test.Logs
 
 open OpenTelemetry.SDK.Logs.Batch
+open OpenTelemetry.SDK.Logs
 open OpenTelemetry.Export.Otlp.Grpc.Logs
 
 private def fail (detail : String) : IO α :=
@@ -60,6 +62,10 @@ private def testStatusProjection : IO Unit := do
       s!"peer status projection {code.toNat}"
     expectEq peerError.toOutcome (.status expected)
       s!"peer outcome projection {code.toNat}"
+    let retryable := match code with
+      | .cancelled | .deadlineExceeded | .aborted | .outOfRange | .unavailable | .dataLoss => true
+      | _ => false
+    expectEq expected.retryable retryable s!"OTLP status retry policy {code.toNat}"
     expect (!(toString (repr peerError)).contains "collector-controlled secret")
       "peer description escaped bounded rendering"
   expectEq (Error.toOutcome .actionFailed) (.status .unavailable)
@@ -72,6 +78,21 @@ private def testStatusProjection : IO Unit := do
     "owner cancellation"
   expectEq (Error.toOutcome .cleanupUncertain) .exception
     "cleanup uncertainty"
+
+private def testResourceExhaustion : IO Unit := do
+  let exhausted := _root_.Grpc.Status.resourceExhausted "google.rpc.RetryInfo"
+  let details ← retryDetails
+  let throttled : Error := .rpc exhausted (some details)
+  expectEq throttled.statusCode? (some .resourceExhaustedWithRetryInfo) "typed status projection"
+  expectEq throttled.toOutcome (.status .resourceExhaustedWithRetryInfo) "typed retry signal"
+  expect (Retry.classify .resourceExhausted (some details)).retryable "RetryInfo was not retryable"
+  for invalid in #[ByteArray.empty, ⟨#[255]⟩, ← retryDetails (code := 14),
+      ← retryDetails (typeUrl := "type.googleapis.com/google.rpc.BadRequest"),
+      ← retryDetails (payload := some ⟨#[255]⟩)] do
+    expectEq (Error.toOutcome (.rpc exhausted (some invalid))) (.status .resourceExhausted)
+      "malformed, unrelated or inconsistent details enabled replay"
+  expectEq (Error.toOutcome (.rpc (.invalidArgument "bad request") (some details)))
+    (.status .invalidArgument) "details overrode permanent status"
 
 private def testDeadlineConversion : IO Unit := do
   expectEq (remainingDeadlineSeconds 0) 0 "zero deadline"
@@ -137,7 +158,7 @@ private def testExactCancellationAndDisarm : IO Unit := do
       pure (.error .ownerCancelled)
   }
   let started ← IO.monoMsNow
-  expectEq (← TestSupport.send waitingClient (ByteArray.mk #[1]) 1)
+  expectEq (← TestSupport.send waitingClient (ByteArray.mk #[1]) 1).outcome
     ExportOutcome.overallDeadlineExpired
     "exact-millisecond cancellation outcome"
   expect ((← IO.monoMsNow) - started < 1_000)
@@ -158,7 +179,7 @@ private def testExactCancellationAndDisarm : IO Unit := do
         errorMessagePresent := false
       })
   }
-  expectEq (← TestSupport.send completedClient (ByteArray.mk #[2]) 50)
+  expectEq (← TestSupport.send completedClient (ByteArray.mk #[2]) 50).outcome
     ExportOutcome.success "completed export lost to its later timer"
   let some completed := ← completedCancellation.get
     | fail "completed export omitted its cancellation owner"
@@ -175,9 +196,47 @@ private def testExactCancellationAndDisarm : IO Unit := do
       errorMessagePresent := false
     })
   }
-  expectEq (← TestSupport.send partialClient (ByteArray.mk #[3]) 50)
+  expectEq (← TestSupport.send partialClient (ByteArray.mk #[3]) 50).outcome
     (ExportOutcome.partialSuccess 0)
     "present empty partial-success envelope was collapsed"
+
+private def testRetryScheduling : IO Unit := do
+  for code in #[_root_.Grpc.Code.resourceExhausted, .unavailable] do
+    for excessive in #[false, true] do
+      let now ← IO.mkRef 0
+      let waits ← IO.mkRef (#[] : Array Nat)
+      let attempts ← IO.mkRef (#[] : Array (Nat × Nat))
+      let details ← retryDetails (code := code.toNat.toInt32) (seconds := 5) (nanos := 1)
+      let client := Client.ofTrustedInvoker {
+        invoke := fun _ deadline _ _ => do
+          let start ← now.get
+          attempts.modify (·.push (start, deadline.seconds))
+          if (← attempts.get).size == 1 then
+            if excessive then now.set 5_000
+            return .error (.rpc (.error code "busy") (some details))
+          return .ok {
+            partialSuccessPresent := false, rejectedLogRecords := 0, errorMessagePresent := false }
+      }
+      let scheduler := { BatchProcessor.Scheduler.production with
+        monotonicMilliseconds := now.get
+        chooseRetryDelay := fun window => pure window.lowerInclusiveMilliseconds
+        sleepMilliseconds := fun ms => do
+          waits.modify (·.push ms)
+          now.modify (· + ms) }
+      let processor ← BatchProcessor.TestSupport.createManual ⟨fun _ => .ok ⟨#[1]⟩⟩
+        { send := TestSupport.send client, close := pure (.ok ()) } scheduler
+      discard <| BatchProcessor.emitApplication processor {}
+      -- Closing drains the batch through the production retry loop.
+      let .ok () ← BatchProcessor.close processor | fail "log retry drain failed"
+      let state ← BatchProcessor.snapshot processor
+      if excessive then
+        expectEq (← attempts.get) #[(0, 10)] "log replay exceeded the remaining deadline"
+        expectEq (← waits.get) #[] "log processor slept for an impossible retry"
+        expectEq state.unknown 1 "excessive log hint did not settle at the deadline"
+      else
+        expectEq (← waits.get) #[5_001] "log retry shortened the server delay"
+        expectEq (← attempts.get) #[(0, 10), (5_001, 5)] "log retry reset its budget"
+        expectEq state.acknowledged 1 "delayed log retry was not acknowledged"
 
 private def testBoundedManagedChannelClose : IO Unit := do
   let configuration ← fixtureChannelConfiguration
@@ -201,29 +260,73 @@ private def testBoundedManagedChannelClose : IO Unit := do
     forbiddenDependencies configuration
   match ← TestSupport.closeManagedChannelWithin clean 1_000 with
   | .ok () => pure ()
-  | .error () => fail "clean managed-channel close mapped to failure"
+  | .error _ => fail "clean managed-channel close mapped to failure"
   expectEq (← clean.phase) _root_.Grpc.ChannelLease.Phase.closed
     "clean managed-channel close did not settle terminally"
 
-  -- A failed detached-driver allocation retains structural close custody.
+  -- Recover unpublished driver custody before the processor caches its result.
+  let transientAttempts ← IO.mkRef 0
+  let recovering ← _root_.Grpc.ManagedChannel.createWith
+    (forbiddenDependencies do
+      transientAttempts.modify (· + 1)
+      if (← transientAttempts.get) < 3 then
+        throw (IO.userError "transient OTLP close-driver failure"))
+    configuration
+  let backendCalls ← IO.mkRef 0
+  let backend : Backend := {
+    send := fun _ _ => fail "idle OTLP close unexpectedly sent a batch"
+    close := do
+      backendCalls.modify (· + 1)
+      TestSupport.closeManagedChannelWithin recovering 1_000
+  }
+  let runtime ← OpenTelemetry.SDK.Logs.BatchProcessor.TestSupport.createManual
+    ⟨fun _ => .error ()⟩ backend OpenTelemetry.SDK.Logs.BatchProcessor.Scheduler.production
+  for _ in [0:2] do
+    match ← OpenTelemetry.SDK.Logs.BatchProcessor.close runtime with
+    | .ok () => pure ()
+    | .error error => fail s!"bounded close recovery failed: {error}"
+  expectEq (← recovering.phase) _root_.Grpc.ChannelLease.Phase.closed
+    "bounded recovery did not settle the channel"
+  expectEq (← transientAttempts.get) 3 "bounded recovery driver attempts"
+  expectEq (← backendCalls.get) 1 "bounded recovery repeated the backend close"
+
+  -- Keep allocation broken across an entire processor observation. Recovery
+  -- must come from another processor close on the same channel generation.
   let driverAttempts ← IO.mkRef 0
+  let unavailable ← IO.mkRef true
   let missingDriver ← _root_.Grpc.ManagedChannel.createWith
     (forbiddenDependencies do
       driverAttempts.modify (· + 1)
-      throw (IO.userError "deterministic OTLP close-driver failure"))
+      if ← unavailable.get then
+        throw (IO.userError "deterministic OTLP close-driver failure"))
     configuration
-  match ← TestSupport.closeManagedChannelWithin missingDriver 1_000 with
-  | .error () => pure ()
-  | .ok () => fail "needs-driver managed-channel close mapped to success"
+  let .ok processor ← BatchProcessor.openWith ⟨fun _ => .error ()⟩ {
+      send := fun _ _ => fail "idle processor sent a batch"
+      close := TestSupport.closeManagedChannelWithin missingDriver 200 }
+    | fail "could not open close-recovery processor"
+  match ← BatchProcessor.close processor with
+  | .error .backendClosePending => pure ()
+  | result => fail s!"expected pending driver after first budget: {repr result}"
+  let attempts ← driverAttempts.get
+  expect (attempts > 0) "processor never attempted driver allocation"
+  let draining ← BatchProcessor.snapshot processor
+  expect (draining.phase == .draining && draining.channelOwned && !draining.workerOwned)
+    "pending close lost channel custody or retained the worker"
   expect (← _root_.Grpc.ManagedChannel.TestSupport.closeNeedsOwner
     missingDriver) "needs-driver close erased driver custody"
   expect (!(← _root_.Grpc.ManagedChannel.TestSupport.hasRetainedCloseTask
     missingDriver)) "needs-driver close invented a detached task"
-  match ← missingDriver.close with
-  | .ok () => pure ()
-  | result => fail s!"joining close did not recover driver custody: {repr result}"
-  expectEq (← driverAttempts.get) 2
-    "joining close changed the exact driver-attempt count"
+  unavailable.set false
+  for _ in [:2] do
+    match ← BatchProcessor.close processor with
+    | .ok () => pure ()
+    | .error error => fail s!"processor did not recover driver custody: {error}"
+  expectEq (← driverAttempts.get) (attempts + 1) "recovery must publish exactly one driver"
+  expectEq (← missingDriver.phase) _root_.Grpc.ChannelLease.Phase.closed
+    "recovered driver did not settle the channel"
+  let closed ← BatchProcessor.snapshot processor
+  expect (closed.phase == .closed && !closed.channelOwned)
+    "processor remained in draining after driver recovery"
 
   let destinations ← match ← _root_.Grpc.NameResolver.resolveWith
       (fun _ _ => pure (.ok #["127.0.0.1"])) configuration.endpoint with
@@ -259,8 +362,8 @@ private def testBoundedManagedChannelClose : IO Unit := do
   | .ok () => pure ()
   | result => fail s!"OTLP close channel initialization failed: {repr result}"
   match ← TestSupport.closeManagedChannelWithin blocked 0 with
-  | .error () => pure ()
-  | .ok () => fail "still-closing managed-channel close mapped to success"
+  | .error .pending => pure ()
+  | _ => fail "still-closing managed-channel close lost pending custody"
   awaitSignal closeEntered "OTLP transport close did not begin"
   expect (← _root_.Grpc.ManagedChannel.TestSupport.hasRetainedCloseTask
     blocked) "still-closing close discarded its detached task"
@@ -300,8 +403,8 @@ private def testBoundedManagedChannelClose : IO Unit := do
   | result => fail s!"failing OTLP channel initialization failed: {repr result}"
   for _ in [0:2] do
     match ← TestSupport.closeManagedChannelWithin failing 1_000 with
-    | .error () => pure ()
-    | .ok () => fail "terminal transport close failure mapped to success"
+    | .error .failed => pure ()
+    | _ => fail "terminal transport close failure was not final"
   match ← failing.close with
   | .error .transport => pure ()
   | result => fail s!"terminal OTLP close evidence changed: {repr result}"
@@ -314,10 +417,13 @@ private def testBoundedManagedChannelClose : IO Unit := do
 
 def run : IO Unit := do
   testStatusProjection
+  testRetryDetails
+  testResourceExhaustion
   testDeadlineConversion
   testResponseProjection
   testTrustedClient
   testExactCancellationAndDisarm
+  testRetryScheduling
   testBoundedManagedChannelClose
 
 end OpenTelemetry.Export.Otlp.Grpc.Test.Logs

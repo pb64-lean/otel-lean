@@ -102,7 +102,7 @@ private def testQueueBatchAndRetry : IO Unit := do
   expectEq delay4.nominalMilliseconds 2250 "retry four nominal delay"
 
   let retry5State := step retry4State.state
-    (.delivery retry4.requestId (.status .resourceExhausted))
+    (.delivery retry4.requestId (.status .resourceExhaustedWithRetryInfo))
   let retry5 ← retried retry5State "attempt five"
   let some delay5 := retry5.retryDelay | fail "retry five had no delay"
   expectEq retry5.attempt maximumAttempts "maximum attempt"
@@ -165,6 +165,11 @@ private def testUnknownAndNonretryable : IO Unit := do
   match denied.decision with
   | .settled (.failed 1) => pure ()
   | _ => fail "nonretryable status did not clear failed"
+  let oversized := step startedAgain.state
+    (.delivery dispatchAgain.requestId (.status .resourceExhausted))
+  match oversized.decision with
+  | .settled (.failed 1) => pure ()
+  | _ => fail "resource exhaustion without RetryInfo was retried"
 
 private def testDiagnosticsRenderingAndClose : IO Unit := do
   let secretA := event 0 "credential-material-A"

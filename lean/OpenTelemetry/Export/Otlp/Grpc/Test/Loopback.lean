@@ -1,11 +1,12 @@
 import OpenTelemetry.Export.Otlp.Grpc.Logs
 import OpenTelemetry.Export.Otlp.Grpc.Signals
+import OpenTelemetry.Export.Otlp.Grpc.Test.RetryDetails
 import OpenTelemetry.SDK.Metrics
 import Grpc
 import Std.Async.System
 
 /-!
-# OTLP logs TLS loopback
+# OTLP logs, traces and metrics TLS loopback
 
 This integration test exercises the generated OTLP method over a real TLS
 managed channel.  Credential evidence is reduced to one boolean at the server
@@ -236,21 +237,20 @@ private def productionRuntimeWork
     | .ok () => pure ()
     | .error error => fail s!"production exporter close failed: {error.render}"
 
-  expect ((← requests.get) == Array.replicate 4 expectedRequest)
-    "production exporter changed immutable request bytes"
+  expect ((← requests.get) == Array.replicate 5 expectedRequest)
+    "production exporter failed to replay the same request after RetryInfo"
   let observedHeaders ← headers.get
-  expectEq observedHeaders.size 4 "production exporter call count"
-  let some header := observedHeaders[3]?
-    | fail "production exporter header evidence was absent"
-  expect (header.methodPath == OpenTelemetry.Export.Otlp.Logs.exportMethod.path &&
-      header.credentialExact)
-    "production exporter changed its method or credentials"
-  let some timeoutText := header.timeout
-    | fail "production exporter omitted grpc-timeout"
-  let some timeout := _root_.Grpc.Timeout.parse? timeoutText
-    | fail s!"production exporter emitted invalid timeout {timeoutText}"
-  expect (timeout.toMillisecondsCeil ≤ 10_000)
-    "production exporter exceeded its batch-wide deadline"
+  expectEq observedHeaders.size 5 "production exporter call count"
+  for header in observedHeaders.extract 3 5 do
+    expect (header.methodPath == OpenTelemetry.Export.Otlp.Logs.exportMethod.path &&
+        header.credentialExact)
+      "production exporter changed its method or credentials"
+    let some timeoutText := header.timeout
+      | fail "production exporter omitted grpc-timeout"
+    let some timeout := _root_.Grpc.Timeout.parse? timeoutText
+      | fail s!"production exporter emitted invalid timeout {timeoutText}"
+    expect (timeout.toMillisecondsCeil ≤ 10_000)
+      "production exporter exceeded its batch-wide deadline"
 
 private def requiredEnvironment (name : String) : IO String := do
   let some value ← Std.Async.System.getEnvVar name
@@ -264,6 +264,7 @@ private def signalsWork (port : UInt16) : IO Unit := do
     let provider ← SDK.Trace.Provider.create {} { nowUnixNano := pure 100 }
       client.traceExporter
     let span ← provider.tracer.start "tls-trace" {}
+    span.addEvent "dedup" #[.string "tag" "old", .string "tag" "new"]
     span.finish
     expect (← provider.shutdown |>.map Except.isOk) "TLS trace export failed"
     let stats ← provider.statistics
@@ -285,21 +286,33 @@ private def restoreEnvironment (name : String) (value : Option String) :
   | some value => Std.Async.System.setEnvVar name value
   | none => Std.Async.System.unsetEnvVar name
 
-private def traceService : TraceService := {
+private def traceService (calls : IO.Ref Nat) : TraceService := {
   handleExport := fun request => do
+    calls.modify (· + 1)
     let some resource := request.resource_spans[0]? | fail "missing trace resource"
     let some scope := resource.scope_spans[0]? | fail "missing trace scope"
     let some span := scope.spans[0]? | fail "missing trace span"
     expect (span.name == "tls-trace") "TLS trace payload changed"
+    let some event := span.events[0]? | fail "missing trace event"
+    expectEq event.attributes.size 1 "duplicate event keys on the wire"
+    let some entry := event.attributes[0]? | fail "missing trace event attribute"
+    let some (.string_value value) := entry.value.bind (·.value)
+      | fail "wrong event attribute type"
+    expectEq (entry.key, value) ("tag", "new") "event key replacement"
     pure { partial_success := some { rejected_spans := 1 } }
 }
 
-private def metricsService : MetricsService := {
+private def metricsService (calls : IO.Ref Nat) : MetricsService := {
   handleExport := fun request => do
+    calls.modify (· + 1)
     let some resource := request.resource_metrics[0]? | fail "missing metric resource"
     let some scope := resource.scope_metrics[0]? | fail "missing metric scope"
     let some metric := scope.metrics[0]? | fail "missing metric"
     expect (metric.name == "tls_gauge") "TLS metric payload changed"
+    let some (.gauge gauge) := metric.data | fail "wrong TLS metric kind"
+    let some point := gauge.data_points[0]? | fail "missing gauge sample"
+    let some (.as_double value) := point.value | fail "wrong gauge sample type"
+    expectEq value 42 "TLS gauge value"
     pure {}
 }
 
@@ -316,9 +329,12 @@ private def testTlsLoopback : IO Unit := do
     }
   }
   let acceptedBytes ← encodeResponse {}
+  let retryBytes ← retryDetails
   let headers ← IO.mkRef (#[] : Array HeaderEvidence)
   let requests ← IO.mkRef (#[] : Array ByteArray)
   let invocationCount ← IO.mkRef 0
+  let traceCalls ← IO.mkRef 0
+  let metricCalls ← IO.mkRef 0
   let cancelEntered : IO.Promise (Option Unit) ← IO.Promise.new
   let cancelRelease : IO.Promise (Option Unit) ← IO.Promise.new
   let cancelExited : IO.Promise (Option Unit) ← IO.Promise.new
@@ -340,12 +356,17 @@ private def testTlsLoopback : IO Unit := do
             awaitSignal cancelRelease
             cancelExited.resolve (some ())
             pure { data := acceptedBytes }
-        | 3 => pure { data := acceptedBytes }
+        | 3 => pure {
+            status := _root_.Grpc.Status.resourceExhausted "throttled"
+            trailers := _root_.Grpc.Metadata.insertBinary _root_.Http2.Headers.empty
+              "grpc-status-details-bin" retryBytes
+          }
+        | 4 => pure { data := acceptedBytes }
         | _ => pure {
             status := _root_.Grpc.Status.internal "unexpected OTLP invocation"
           })
-    |> (TraceService.register · traceService)
-    |> (MetricsService.register · metricsService)
+    |> (TraceService.register · (traceService traceCalls))
+    |> (MetricsService.register · (metricsService metricCalls))
     |>.withRequestHeaderAuthorizer fun entry metadata => do
       let credentialExact :=
         metadata.getAll "authorization" ==
@@ -390,6 +411,9 @@ private def testTlsLoopback : IO Unit := do
       match ← IO.wait clientTask with
       | .ok () => pure ()
       | .error error => throw error
+      expectEq (← invocationCount.get) 5 "TLS log service invocations"
+      expectEq (← traceCalls.get) 1 "TLS trace service invocations"
+      expectEq (← metricCalls.get) 1 "TLS metric service invocations"
     finally
       _root_.Grpc.Server.shutdown server
       _root_.Grpc.Server.wait server

@@ -157,7 +157,7 @@ def main (args : List String) : IO Unit := do
               (OpenTelemetry.Export.Otlp.Logs.encodeBatch { resource := batch.resource, records := records.toArray }).mapError
                 (fun _ => ()) }
         let backend : OpenTelemetry.SDK.Logs.BatchProcessor.Backend := {
-          send := fun _ _ => pure .success
+          send := fun _ _ => pure { outcome := .success }
           close := pure (.ok ()) }
         let runtime ← OpenTelemetry.SDK.Logs.BatchProcessor.TestSupport.createManual encoder backend scheduler
         let cleanup := do

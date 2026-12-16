@@ -121,14 +121,15 @@ def set (ctx : Context) (key value : String) : Context :=
 def get? (ctx : Context) (key : String) : Option String :=
   (ctx.values.find? (·.1 == key)).map (·.2)
 
-/-- Duplicate traceparent headers are invalid; multiple tracestate fields combine. -/
+/-- Only a single valid traceparent replaces the base span. Multiple tracestate
+fields combine. -/
 def extract (headers : Array (String × String)) (base : Context := {}) : Context := Id.run do
   let parents := headers.filter (fun h => h.1.toLower == "traceparent")
-  if parents.size != 1 then return { base with span := none }
+  if parents.size != 1 then return base
   let states := headers.filter (fun h => h.1.toLower == "tracestate")
-  let span := SpanContext.parse? parents[0]!.2
-    (String.intercalate "," (states.toList.map (·.2)))
-  return { base with span }
+  let some span := SpanContext.parse? parents[0]!.2
+      (String.intercalate "," (states.toList.map (·.2))) | return base
+  return base.withSpan span
 
 /-- Replace, never append, propagation fields to avoid ambiguous duplicate parents. -/
 def inject (ctx : Context) (headers : Array (String × String) := #[]) : Array (String × String) :=

@@ -25,6 +25,8 @@ structure Point where
   count : UInt64 := 0
   sum : Float := 0
   bucketCounts : Array UInt64 := #[]
+  /-- A mixed-sign histogram cannot report a monotonic sum, even if the total is positive. -/
+  hasNegativeObservation : Bool := false
 deriving BEq
 
 structure Data where

@@ -102,7 +102,7 @@ private def histogramPoint (point : Metrics.Point) (bounds : Array Float) :
   start_time_unix_nano := point.startTimeUnixNano
   time_unix_nano := point.timeUnixNano
   count := point.count
-  sum := some point.sum
+  sum := if point.hasNegativeObservation || point.sum < 0 then none else some point.sum
   bucket_counts := point.bucketCounts
   explicit_bounds := bounds
 }
@@ -120,9 +120,12 @@ private def protoMetric (data : Metrics.Data) : Except String ProtoMetric := do
     if point.timeUnixNano < point.startTimeUnixNano || point.value.isNaN || point.value.isInf ||
         point.sum.isNaN || point.sum.isInf then throw "invalid metric point"
     if data.descriptor.kind == .counter && point.value < 0 then throw "negative monotonic counter"
-    if data.descriptor.kind == .histogram &&
-        (point.bucketCounts.size != data.descriptor.boundaries.size + 1 ||
-         point.bucketCounts.foldl (· + ·) 0 != point.count) then throw "invalid histogram counts"
+    if data.descriptor.kind == .histogram then
+      if point.bucketCounts.size != data.descriptor.boundaries.size + 1 then
+        throw "invalid histogram bucket count"
+      let total : Nat := point.bucketCounts.foldl (fun n count => n + count.toNat) 0
+      if total != point.count.toNat then throw "invalid histogram counts"
+      if point.count == 0 && point.sum != 0 then throw "nonzero sum for empty histogram"
   return {
     name := data.descriptor.name
     description := data.descriptor.description

@@ -47,10 +47,16 @@ states. Its theorems are checked by an exact Bazel assurance target.
 
 The batching policy accepts up to 2,048 pending records, exports batches
 of at most 512, and makes at most five attempts against one ten-second
-batch-wide deadline. Retry delays use 20% jitter around 1,000, 1,500, 2,250,
-and 3,375 milliseconds. A partial-success response settles the whole immutable
+batch-wide deadline. Local backoff uses 20% jitter around 1,000, 1,500, 2,250,
+and 3,375 milliseconds. A valid OTLP/gRPC `RetryInfo` delay sets a minimum
+wait. If the delay leaves no time for another attempt, the processor settles
+the batch as outcome unknown. A partial-success response settles the whole immutable
 request without replay. Transport ambiguity is therefore explicitly
 at-least-once and may produce duplicates.
+
+Concurrent calls to `BatchProcessor.close` join the same cleanup attempt.
+After `.backendClosePending`, call `close` again to resume the same channel
+generation. Admission stays closed. Terminal cleanup results are cached.
 
 Admission accepts zero timestamps and empty optional fields. The OTLP boundary
 rejects empty or duplicate attribute keys (including recursive bodies),
@@ -85,7 +91,9 @@ bazel test //...
 Dependencies resolve from the immutable archives in `MODULE.bazel`. The
 committed lockfile corresponds to those pins. The optional OTLP targets use
 `grpc-lean` v0.2.0 to generate Lean message structures, wire codecs, and
-service methods from the pinned OpenTelemetry protobuf schemas.
+service methods from the pinned OpenTelemetry protobuf schemas. The gRPC
+exporters also use the pinned `googleapis` schemas for rich status details
+and retry classification.
 Test local dependency overrides in an isolated integration root with its own
 lockfile.
 

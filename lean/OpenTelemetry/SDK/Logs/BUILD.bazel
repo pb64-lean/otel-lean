@@ -11,6 +11,7 @@ lean_library(
 
 lean_assurance_test(
     name = "batch_assurance",
+    size = "small",
     policy_mode = "exact",
     allowed_axioms = [
         "propext",
@@ -19,8 +20,16 @@ lean_assurance_test(
     ],
     module_prefixes = ["OpenTelemetry"],
     unaudited_module_prefixes = [],
-    principal_theorems = [],
-    principal_theorem_types = {},
+    principal_theorems = [
+        "OpenTelemetry.SDK.Logs.Batch.force_flush_snapshots_admitted",
+        "OpenTelemetry.SDK.Logs.Batch.partial_success_never_retries",
+        "OpenTelemetry.SDK.Logs.Batch.finish_close_is_clean",
+    ],
+    principal_theorem_types = {
+        "OpenTelemetry.SDK.Logs.Batch.force_flush_snapshots_admitted": "∀ (state next : OpenTelemetry.SDK.Logs.Batch.State) (ticket : OpenTelemetry.SDK.Logs.Batch.FlushTicket), OpenTelemetry.SDK.Logs.Batch.step state .forceFlush = { state := next, decision := .flush ticket } → ticket.cutoff = state.admittedCount",
+        "OpenTelemetry.SDK.Logs.Batch.partial_success_never_retries": "∀ (state : OpenTelemetry.SDK.Logs.Batch.State) (requestId : OpenTelemetry.SDK.Logs.Batch.RequestId) (rejected : Nat) (dispatch : OpenTelemetry.SDK.Logs.Batch.Dispatch), (OpenTelemetry.SDK.Logs.Batch.step state (.delivery requestId (.partialSuccess rejected))).decision ≠ .retry dispatch",
+        "OpenTelemetry.SDK.Logs.Batch.finish_close_is_clean": "∀ (state closed : OpenTelemetry.SDK.Logs.Batch.State), state.phase = .draining → OpenTelemetry.SDK.Logs.Batch.step state .finishClose = { state := closed, decision := .closeCompleted } → closed.phase = .closed ∧ closed.residentCount = 0 ∧ closed.worker? = none ∧ closed.channel? = none",
+    },
     expected_unsafe_constants = [],
     # Mutual recursive equality for recursive AnyValue/key-value trees.
     expected_partial_definitions = [

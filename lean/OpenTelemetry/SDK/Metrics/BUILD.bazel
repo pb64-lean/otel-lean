@@ -11,6 +11,7 @@ lean_library(
 
 lean_assurance_test(
     name = "cardinality_assurance",
+    size = "small",
     policy_mode = "exact",
     allowed_axioms = ["propext", "Classical.choice", "Quot.sound"],
     module_prefixes = ["OpenTelemetry"],
@@ -21,6 +22,7 @@ lean_assurance_test(
         "OpenTelemetry.SDK.Metrics.Aggregation.record_cardinality",
         "OpenTelemetry.SDK.Metrics.Aggregation.register_cardinality",
         "OpenTelemetry.SDK.Metrics.Aggregation.shutdown_cardinality",
+        "OpenTelemetry.SDK.Metrics.Aggregation.Cardinality.atCollectionTime",
     ],
     principal_theorem_types = {
         "OpenTelemetry.SDK.Metrics.Aggregation.reachable_limits": "∀ {config : OpenTelemetry.SDK.Metrics.Config} {state : OpenTelemetry.SDK.Metrics.Aggregation.State config}, OpenTelemetry.SDK.Metrics.Aggregation.Reachable state → state.instruments.size ≤ config.maxInstruments ∧ ∀ data ∈ state.instruments, data.points.size ≤ config.maxSeries ∧ data.points.countP OpenTelemetry.SDK.Metrics.Aggregation.isOverflow ≤ 1 ∧ data.points.countP (fun point => !OpenTelemetry.SDK.Metrics.Aggregation.isOverflow point) ≤ config.maxSeries - 1",
@@ -28,6 +30,7 @@ lean_assurance_test(
         "OpenTelemetry.SDK.Metrics.Aggregation.record_cardinality": "∀ {config : OpenTelemetry.SDK.Metrics.Config} (state : OpenTelemetry.SDK.Metrics.Aggregation.State config) (index : Nat) (time : UInt64) (value : Float) (labels : OpenTelemetry.Metrics.Labels), OpenTelemetry.SDK.Metrics.Aggregation.Cardinality config (state.record index time value labels).2.collect",
         "OpenTelemetry.SDK.Metrics.Aggregation.register_cardinality": "∀ {config : OpenTelemetry.SDK.Metrics.Config} {state next : OpenTelemetry.SDK.Metrics.Aggregation.State config} {descriptor : OpenTelemetry.Metrics.Descriptor} {scope : OpenTelemetry.Logs.InstrumentationScope} {index : Nat}, state.register descriptor scope = Except.ok (index, next) → OpenTelemetry.SDK.Metrics.Aggregation.Cardinality config next.collect",
         "OpenTelemetry.SDK.Metrics.Aggregation.shutdown_cardinality": "∀ {config : OpenTelemetry.SDK.Metrics.Config} (state : OpenTelemetry.SDK.Metrics.Aggregation.State config), OpenTelemetry.SDK.Metrics.Aggregation.Cardinality config state.shutdown.1 ∧ OpenTelemetry.SDK.Metrics.Aggregation.Cardinality config state.shutdown.2.collect",
+        "OpenTelemetry.SDK.Metrics.Aggregation.Cardinality.atCollectionTime": "∀ {config : OpenTelemetry.SDK.Metrics.Config} {snapshot : OpenTelemetry.Metrics.Snapshot}, OpenTelemetry.SDK.Metrics.Aggregation.Cardinality config snapshot → ∀ (time : UInt64), OpenTelemetry.SDK.Metrics.Aggregation.Cardinality config (OpenTelemetry.SDK.Metrics.Aggregation.atCollectionTime snapshot time)",
     },
     expected_unsafe_constants = [],
     expected_partial_definitions = [
