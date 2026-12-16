@@ -55,6 +55,15 @@ def testRetryDetails : IO Unit := do
   unless typed.retryable && typed.retryDelayNs?.isNone do
     throw (IO.userError "absent retry_delay lost its typed RetryInfo signal")
   for code in #[_root_.Grpc.Code.resourceExhausted, .unavailable] do
+    let typeUrl := "type.googleapis.com/google.rpc.RetryInfo"
+    let good : _root_.google.protobuf.Any := { type_url := typeUrl, value := ⟨#[0x0a, 2, 0x08, 5]⟩ }
+    let bad : _root_.google.protobuf.Any := { type_url := typeUrl, value := ⟨#[0x0a, 1, 0x10]⟩ }
+    for details in #[#[bad, good], #[good, bad]] do
+      let .ok bytes := _root_.google.rpc.Status.encode { code := code.toNat.toInt32, details }
+        | throw (IO.userError "mixed RetryInfo status encoding failed")
+      let result := Retry.classify code (some bytes)
+      unless result.retryable && result.retryDelayNs? == some 5_000_000_000 do
+        throw (IO.userError s!"{code} lost a valid RetryInfo alongside a malformed one")
     for (seconds, nanos, expected) in #[(0, 0, 0), (5, 123, 5_000_000_123)] do
       let bytes ← retryDetails (code := code.toNat.toInt32) (seconds := seconds) (nanos := nanos)
       let result := Retry.classify code (some bytes)

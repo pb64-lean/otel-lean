@@ -84,7 +84,7 @@ private def digest (bytes : ByteArray) : UInt64 :=
   pure transition.state.accounting.dropped.toUInt64
 
 private def scheduler : OpenTelemetry.SDK.Logs.BatchProcessor.Scheduler := {
-  monotonicMilliseconds := pure 1_000
+  monotonicNanoseconds := pure 1_000_000_000
   sleepMilliseconds := fun _ => pure ()
   waitForWake := fun _ _ => pure true
   chooseRetryDelay := fun delay => pure delay.lowerInclusiveMilliseconds

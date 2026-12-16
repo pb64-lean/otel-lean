@@ -138,6 +138,34 @@ private def testMetricHint : IO Unit := do
     | throw (IO.userError "metrics throttle lost its retryable outcome")
   expect (delay == some 5_000_000_123) "metrics exporter discarded the delay"
 
+private def testFailedTimer (result : Except _root_.Grpc.CallError Result)
+    (expected : SDK.Trace.Statistics) : IO Unit := do
+  let calls ← IO.mkRef 0
+  let disarmed ← IO.mkRef false
+  let client : Client := {
+    invoke := fun _ _ _ _ _ => do
+      calls.modify (· + 1)
+      return result
+    waitForDeadline := fun _ disarm => do
+      disarm.wait
+      disarmed.set true
+      throw (IO.userError "timer failed during disarm")
+  }
+  let provider ← SDK.Trace.Provider.create {} {
+    nowUnixNano := pure 100
+    monotonicNanoseconds := pure 0
+    randomBytes := fun n => pure ⟨Array.replicate n 1⟩
+  } client.traceExporter
+  for name in #["first", "second"] do
+    (← provider.tracer.start name {}).finish
+  let first ← provider.flush
+  expect (← disarmed.get) "failed timer was not disarmed and joined"
+  expect (first.isOk == result.isOk) "timer failure replaced the RPC result"
+  expect (← provider.flush |>.map Except.isOk) "second flush failed"
+  expect (← provider.shutdown |>.map Except.isOk) "timer failure blocked shutdown"
+  expect ((← calls.get) == 1) "timer failure replayed a settled batch"
+  expect ((← provider.statistics) == expected) "timer failure changed settlement"
+
 private def testCancellationRace : IO Unit := do
   let ownerWon ← IO.mkRef false
   let client : Client := {
@@ -156,6 +184,11 @@ private def testCancellationRace : IO Unit := do
   | _ => throw (IO.userError "cancelled RPC was acknowledged")
 
 def main : IO Unit := do
+  testFailedTimer (.ok {}) { accepted := 2, exported := 2 }
+  testFailedTimer (.ok { partialSuccess := true, rejected := 1 })
+    { accepted := 2, exported := 1, rejected := 1 }
+  testFailedTimer (.error (.rpc (.invalidArgument "invalid batch")))
+    { accepted := 2, rejected := 2, failures := 1 }
   testCancellationRace
   testMetricHint
   testWrapperDeadline

@@ -12,8 +12,10 @@ duplicate traceparent rejection, lower-case nonzero identifiers, strict v00
 lengths, future-version prefix parsing, W3C tracestate grammar/uniqueness and
 32-entry/512-byte limits. A missing, malformed, or duplicate traceparent leaves
 the base context intact. Invalid tracestate is discarded without discarding a
-valid parent. Injection replaces propagation fields while retaining unrelated
-metadata. `SpanContext.create?` is the checked identifier boundary.
+valid parent. Extraction leaves future-version suffixes uninterpreted.
+Injection writes version `00` with only the sampled flag set when applicable,
+replaces propagation fields and retains unrelated metadata.
+`SpanContext.create?` is the checked identifier boundary.
 
 ## Tracing
 
@@ -23,7 +25,10 @@ are injectable. Sampling supports always-on/off, deterministic trace-ID
 thresholds, and parent-based decisions. The default is parent-based always-on.
 Non-recording spans still propagate their new context.
 
-Span mutation is serialized, end is idempotent, backwards clock movement cannot
+Span mutation is serialized. Concurrent calls to `span.finish` wait for the
+active attempt. If its clock throws, the caller sees the error and a waiting
+caller can retry. After a successful finish, `← span.isRecording` returns
+`false` and repeated finishes skip the clock. Backwards clock movement cannot
 produce a negative duration, and OK status cannot be overwritten by ERROR.
 Span, event, and link attributes share the same key limit and drop accounting.
 Updating an existing key replaces its value even at the limit. Nested key-value
@@ -52,13 +57,17 @@ histogram instruments. Collection captures the cumulative state before reading
 the clock. Counter and histogram intervals share an endpoint no earlier than
 the latest captured sample or the previous endpoint. Shutdown closes admission
 before reading the clock, so a clock failure leaves the provider closed.
-Gauges keep the time of their last sample. OTLP omits a histogram's sum once
-the series has recorded any negative value. Atomic cumulative snapshots retain
+Gauges keep the observation with the latest timestamp. The last write wins
+ties. OTLP omits a histogram's sum once the series has recorded any negative
+value. Atomic cumulative snapshots retain
 observations across failed exports. Registration rejects conflicting
 names/descriptors/scopes. Names use the portable ASCII letter/alphanumeric/
 underscore subset, excluding generated histogram suffixes; this avoids lossy
 Prometheus normalization collisions. Labels are canonicalized, unique, bounded
-string pairs; reserved overflow/`le` labels cannot be supplied by callers.
+string pairs. The SDK rejects empty keys or values, keys beginning with `__`,
+and the reserved `otel_metric_overflow` and `le` keys. Prometheus text export
+also skips points with empty or reserved labels in caller-built snapshots,
+while preserving the SDK's overflow series.
 
 Defaults cap instruments at 128, series at 2000 per instrument (including one
 reserved `otel_metric_overflow=true` series), labels at 16, values at 256 bytes,
@@ -83,6 +92,10 @@ import OpenTelemetry.Export.Otlp.Grpc.Signals
 `client.exportMetrics snapshot` sends cumulative metrics. Calls use generated
 OTLP methods and deterministic protobufs, a default 10-second local cancellation
 deadline that also covers lazy connection setup, and an always-joined timer.
+A failed timer cannot replace a completed RPC result. Once the exporter has
+decoded a response, a deadline or cancellation during channel finalization
+cannot turn it into a retry. OTLP trace encoding rejects empty span and event
+names before dispatch.
 The application retains channel credentials/TLS configuration and close ownership.
 Collector-controlled error descriptions are never retained in exporter results.
 The exporters share the [OTLP/gRPC retry policy](https://opentelemetry.io/docs/specs/otlp/#failures).
@@ -93,7 +106,8 @@ permits retry only when the matching `google.rpc.Status` contains a decodable
 
 For `RESOURCE_EXHAUSTED` and `UNAVAILABLE`, a valid
 [`RetryInfo` delay](https://opentelemetry.io/docs/specs/otlp/#otlpgrpc-throttling)
-sets the earliest replay time. The next trace flush or shutdown waits only
+sets the earliest replay time. The longest valid delay wins even if another
+`RetryInfo` payload is malformed. The next trace flush or shutdown waits only
 for the outstanding delay. The wait and all RPCs in that operation share the
 exporter's timeout. If the wait cannot fit, the operation returns an error
 and retains the batch for a later call. A one-shot metrics export returns

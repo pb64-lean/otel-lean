@@ -28,9 +28,7 @@ private def labels? (config : Config) (labels : Labels) : Option Labels := do
     let sorted := labels.toList.mergeSort (fun a b => a.1 ≤ b.1)
     let mut previous := ""
     for (key, value) in sorted do
-      if key.isEmpty || key == previous || key == "le" || key == "otel_metric_overflow" ||
-          !(letter (key.toList.headD ' ') || key.startsWith "_") ||
-          !(key.toList.all nameChar) || key.utf8ByteSize > 255 ||
+      if !validLabel key value || key == previous || key == "otel_metric_overflow" ||
           value.utf8ByteSize > config.maxLabelValueBytes then none else do
         previous := key
     return sorted.toArray
@@ -116,7 +114,8 @@ def updatePoint (descriptor : Descriptor) (point : Point) (time : UInt64)
     (value : Float) : Point :=
   match descriptor.kind with
   | .counter => { point with value := point.value + value, timeUnixNano := max point.timeUnixNano time }
-  | .gauge => { point with value, timeUnixNano := max point.timeUnixNano time }
+  | .gauge =>
+      if time < point.timeUnixNano then point else { point with value, timeUnixNano := time }
   | .histogram =>
       let index := (descriptor.boundaries.findIdx? (value ≤ ·)).getD descriptor.boundaries.size
       { point with
@@ -129,7 +128,10 @@ def updatePoint (descriptor : Descriptor) (point : Point) (time : UInt64)
 theorem updatePoint_labels (descriptor : Descriptor) (point : Point) (time : UInt64)
     (value : Float) : (updatePoint descriptor point time value).labels = point.labels := by
   unfold updatePoint
-  split <;> rfl
+  split
+  · rfl
+  · split <;> rfl
+  · rfl
 
 private def checkedUpdate (descriptor : Descriptor) (point : Point) (time : UInt64)
     (value : Float) : Option { next : Point // next.labels = point.labels } := do

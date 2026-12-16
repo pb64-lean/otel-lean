@@ -4,6 +4,13 @@ namespace OpenTelemetry.Metrics
 
 abbrev Labels := Array (String × String)
 
+/-- Portable label identity shared by recording and text exposition.
+Empty values alias absent labels and double underscores are reserved. -/
+def validLabel (key value : String) : Bool :=
+  !value.isEmpty && !key.startsWith "__" && key != "le" && key.utf8ByteSize ≤ 255 &&
+    key.startsWith (fun c : Char => c.isAlpha || c == '_') &&
+    key.all (fun c : Char => c.isAlphanum || c == '_')
+
 inductive Kind where
   | counter | gauge | histogram
 deriving BEq, Repr

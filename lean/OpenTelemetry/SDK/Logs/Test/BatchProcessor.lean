@@ -90,7 +90,7 @@ private def ManualScheduler.effects
     (beforeWorkerTask : IO Unit := pure ())
     (beforeCloseTask : IO Unit := pure ())
     (beforeCloseTaskPublication : IO Unit := pure ()) : Scheduler := {
-  monotonicMilliseconds := scheduler.read
+  monotonicNanoseconds := do return (← scheduler.read) * 1_000_000
   sleepMilliseconds := scheduler.sleep
   waitForWake := fun _ milliseconds => do
     scheduler.sleep milliseconds
@@ -347,9 +347,9 @@ private def testReentrantClock : IO Unit := do
   let recorder ← BackendRecorder.create
   let inspect ← IO.mkRef (pure () : IO Unit)
   let runtime ← TestSupport.createManual deterministicEncoder recorder.backend
-    { scheduler.effects with monotonicMilliseconds := do
+    { scheduler.effects with monotonicNanoseconds := do
         (← inspect.get)
-        scheduler.read }
+        return (← scheduler.read) * 1_000_000 }
   expectAccepted (← BatchProcessor.emitApplication runtime fixtureEvent)
     "reentrant clock event admission"
   let ticket ← match ← TestSupport.requestFlush runtime with
@@ -448,6 +448,81 @@ private def testOverDeadlineBackendCannotWin : IO Unit := do
   expectCloseOk (← BatchProcessor.close runtime)
     "late backend close"
 
+private def testThrottleDuringClose : IO Unit := do
+  for excessive in #[false, true] do
+    let scheduler ← ManualScheduler.create
+    let calls ← IO.mkRef (#[] : Array Nat)
+    let backend : Backend := {
+      send := fun _ _ => do
+        let now ← scheduler.now.get
+        calls.modify (·.push now)
+        if (← calls.get).size > 1 then return { outcome := .success }
+        -- A receipt-time clock failure must not erase the delay.
+        scheduler.failClockAt.set (some ((← scheduler.clockCalls.get) + 1))
+        let ns := if excessive then 30_000_000_001 else 30_000_000_000
+        return { outcome := .status .unavailable, retryDelayNs? := some ns }
+      close := pure (.ok ())
+    }
+    let runtime ← TestSupport.createManual deterministicEncoder backend scheduler.effects
+    expectAccepted (← BatchProcessor.emitApplication runtime fixtureEvent) "first throttle record"
+    expect (← TestSupport.pumpOne runtime) "throttled request not sent"
+    scheduler.now.set 100
+    expectAccepted (← BatchProcessor.emitApplication runtime fixtureEvent) "second throttle record"
+    let .ok ticket ← TestSupport.requestFlush runtime | fail "throttled flush rejected"
+    expect (!(← TestSupport.pumpOne runtime)) "clock recovery erased the throttle"
+    let result ← BatchProcessor.close runtime
+    if excessive then
+      expectCloseError result .workerFailed "unbounded shutdown delay"
+      expectEq (← calls.get) #[0] "close bypassed an excessive throttle"
+      expectEq (← scheduler.delays.get) #[] "close slept past its wait budget"
+      let .error .workerStopped ← TestSupport.awaitFlushUntil runtime ticket 60_000
+        | fail "unattempted tail reported successful flush"
+    else
+      expectCloseOk result "throttled close"
+      expectEq (← calls.get) #[0, 30_100] "close shortened the recovered delay"
+      expectEq (← BatchProcessor.snapshot runtime).acknowledged 1 "close failed to drain the tail"
+
+private def testFractionalThrottle : IO Unit := do
+  for drain in #[false, true] do
+    let now ← IO.mkRef 0
+    let sends ← IO.mkRef (#[] : Array Nat)
+    let sleeps ← IO.mkRef (#[] : Array Nat)
+    let backend : Backend := {
+      send := fun _ _ => do
+        let start ← now.get
+        sends.modify (·.push start)
+        if start != 0 then return { outcome := .success }
+        now.set 100_900_000
+        return { outcome := .status .unavailable, retryDelayNs? := some 30_000_000_000 }
+      close := pure (.ok ())
+    }
+    let onSleep ← IO.mkRef (pure () : IO Unit)
+    let scheduler := { Scheduler.production with
+      monotonicNanoseconds := now.get
+      sleepMilliseconds := fun ms => do
+        sleeps.modify (·.push ms)
+        (← onSleep.get)
+        now.modify (· + ms * 1_000_000) }
+    let runtime ← TestSupport.createManual deterministicEncoder backend scheduler
+    expectAccepted (← emitApplication runtime fixtureEvent) "fractional throttle first admission"
+    expect (← TestSupport.pumpOne runtime) "fractional throttle first dispatch"
+    now.set 30_100_100_000
+    expectAccepted (← emitApplication runtime fixtureEvent) "fractional throttle tail admission"
+    unless drain do
+      -- Drive the worker while the actual forceFlush caller polls its cutoff.
+      onSleep.set do
+        expect (!(← TestSupport.pumpScheduledOne runtime)) "flush sent 800 µs early"
+        now.set 30_100_900_000
+        expect (← TestSupport.pumpScheduledOne runtime) "flush missed the exact deadline"
+      let result ← forceFlush runtime
+      onSleep.set (pure ())
+      let .ok report := result | fail "fractional throttle flush failed"
+      expectEq report.acknowledged 1 "fractional throttle flush settlement"
+    expectCloseOk (← close runtime) "fractional throttle drain"
+    expectEq (← sleeps.get) #[1] "fractional throttle remaining wait"
+    expectEq (← sends.get) #[0, if drain then 30_101_100_000 else 30_100_900_000]
+      "fractional throttle dispatch time"
+
 private def testForceFlushTimeout : IO Unit := do
   let scheduler ← ManualScheduler.create
   let recorder ← BackendRecorder.create
@@ -519,7 +594,7 @@ private def testFirstAdmissionStartsOneWindow : IO Unit := do
   let releaseFirst : IO.Promise Unit ← IO.Promise.new
   let waitCalls ← IO.mkRef 0
   let scheduler : Scheduler := {
-    monotonicMilliseconds := clock.get
+    monotonicNanoseconds := do return (← clock.get) * 1_000_000
     sleepMilliseconds := fun milliseconds => clock.modify (· + milliseconds)
     waitForWake := fun wake milliseconds => do
       let call := (← waitCalls.get) + 1
@@ -555,6 +630,43 @@ private def testFirstAdmissionStartsOneWindow : IO Unit := do
   expectCloseOk (← BatchProcessor.close runtime)
     "first-admission wake close"
 
+private def testWorkerFailureDuringFlush : IO Unit := do
+  let idle ← IO.Promise.new
+  let flushing ← IO.Promise.new
+  let closed ← IO.Promise.new
+  let recorder ← BackendRecorder.create
+  let scheduler : Scheduler := {
+    monotonicNanoseconds := pure 0
+    chooseRetryDelay := fun window => pure window.lowerInclusiveMilliseconds
+    waitForWake := fun _ _ => do
+      idle.resolve ()
+      awaitSignal flushing "flush did not start"
+      fail "scheduler failed before dispatch"
+    sleepMilliseconds := fun _ => do
+      flushing.resolve ()
+      awaitSignal closed "worker cleanup was not joined"
+  }
+  let .ok runtime ← openWith deterministicEncoder recorder.backend scheduler
+    | fail "failed to start flush fixture"
+  awaitSignal idle "worker did not enter the scheduler"
+  let .ok prior ← TestSupport.requestFlush runtime | fail "empty flush rejected"
+  expectAccepted (← BatchProcessor.emitApplication runtime fixtureEvent) "flush fixture admission"
+  let .ok pending ← TestSupport.requestFlush runtime | fail "pending flush rejected"
+  let caller ← IO.asTask (BatchProcessor.forceFlush runtime) .dedicated
+  awaitSignal flushing "caller never started waiting"
+  let result ← BatchProcessor.close runtime
+  closed.resolve ()
+  expectCloseError result .workerFailed "worker cleanup after failed flush"
+  expectEq (← recorder.attempts.get).size 0 "emergency cleanup reached the backend"
+  expectEq (← BatchProcessor.snapshot runtime).unknown 1 "emergency cleanup lost the record"
+  let .ok flush ← IO.wait caller | fail "forceFlush threw"
+  for report in #[flush, ← TestSupport.awaitFlushUntil runtime pending 10] do
+    let .error .workerStopped := report | fail s!"worker failure hidden by settlement: {repr report}"
+  let .error .workerStopped ← BatchProcessor.forceFlush runtime
+    | fail "subsequent flush lost the terminal failure"
+  expect (← TestSupport.awaitFlushUntil runtime prior 10 |>.map Except.isOk)
+    "later worker failure invalidated a completed cutoff"
+
 private def testWorkerFatalAndSleepingClose : IO Unit := do
   let fatalScheduler ← ManualScheduler.create
   fatalScheduler.failSleep.set true
@@ -585,7 +697,7 @@ private def testWorkerFatalAndSleepingClose : IO Unit := do
 
   let delayCalls ← IO.mkRef (#[] : Array Nat)
   let sleepingScheduler : Scheduler := {
-    monotonicMilliseconds := IO.monoMsNow
+    monotonicNanoseconds := IO.monoNanosNow
     sleepMilliseconds := fun milliseconds => do
       delayCalls.modify (·.push milliseconds)
       IO.sleep 10
@@ -796,9 +908,12 @@ def run : IO Unit := do
   testReentrantClock
   testClockBackendAndSleepFailures
   testOverDeadlineBackendCannotWin
+  testThrottleDuringClose
+  testFractionalThrottle
   testForceFlushTimeout
   testLateFlushCompletionCannotWin
   testFirstAdmissionStartsOneWindow
+  testWorkerFailureDuringFlush
   testWorkerFatalAndSleepingClose
   testConcurrentCloseJoinsOnce
   testBackendCloseFailureRetainsRuntime

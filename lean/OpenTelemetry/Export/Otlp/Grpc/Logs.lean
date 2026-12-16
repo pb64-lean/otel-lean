@@ -183,7 +183,7 @@ def outcomeOfExportResult (response : ExportResult) : ExportOutcome :=
     .success
 
 private def send
-    (client : Client)
+    (timerAction : Nat → Cancellation → Cancellation → IO Unit) (client : Client)
     (bytes : ByteArray) (remainingMilliseconds : Nat) : IO SendResult := do
   if remainingMilliseconds == 0 then
     pure { outcome := .overallDeadlineExpired }
@@ -195,7 +195,7 @@ private def send
     let disarm ← _root_.Grpc.Cancellation.create
     let timer : Except IO.Error TimerTask ← try
       pure (Except.ok (← IO.asTask
-        (cancelAfter remainingMilliseconds cancellation disarm)
+        (timerAction remainingMilliseconds cancellation disarm)
         Task.Priority.dedicated))
     catch error =>
       pure (Except.error error)
@@ -207,12 +207,11 @@ private def send
         catch _ =>
           pure (.error .actionFailed)
         disarm.cancel
-        match ← IO.wait owner with
-        | .error _ => pure { outcome := .exception }
-        | .ok () =>
-            match result with
-            | .error error => pure error.toSendResult
-            | .ok response => pure { outcome := outcomeOfExportResult response }
+        -- Join even a failed timer without replacing the collector's answer.
+        discard <| IO.wait owner
+        match result with
+        | .error error => pure error.toSendResult
+        | .ok response => pure { outcome := outcomeOfExportResult response }
 
 private def encoder (resource : OpenTelemetry.Resource) : Encoder := {
   encode := fun records =>
@@ -240,7 +239,7 @@ def create
   let channel ← _root_.Grpc.ManagedChannel.create configuration
   let client := Client.ofManagedChannel channel
   let backend : Backend := {
-    send := Logs.send client
+    send := Logs.send cancelAfter client
     close := closeManagedChannelWithin channel
       _root_.Grpc.productionCloseBudgetMilliseconds
   }
@@ -255,7 +254,12 @@ namespace TestSupport
 def send
     (client : Client) (bytes : ByteArray) (remainingMilliseconds : Nat) :
     IO SendResult :=
-  Logs.send client bytes remainingMilliseconds
+  Logs.send cancelAfter client bytes remainingMilliseconds
+
+/-- Exercise disarm and join with an injected timer. -/
+def sendWithTimer (timer : Nat → Cancellation → Cancellation → IO Unit)
+    (client : Client) (bytes : ByteArray) (remainingMilliseconds : Nat) : IO SendResult :=
+  Logs.send timer client bytes remainingMilliseconds
 
 /-- Exercise the exact bounded managed-channel close projection. -/
 def closeManagedChannelWithin

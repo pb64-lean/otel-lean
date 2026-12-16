@@ -103,6 +103,26 @@ private def collectionTimes : IO Unit := do
     let sample := snapshot.metrics[1]?.bind (fun data => data.points[0]?)
     check (sample.map (·.timeUnixNano) == some 100) "gauge preserves the observation time"
 
+private def gaugeWriteOrder : IO Unit := do
+  let clock ← IO.mkRef (pure 100 : IO UInt64)
+  let provider ← Provider.create { maxSeries := 1 } do (← clock.get)
+  let gauge ← provider.meter.gauge "active"
+  check (← gauge.record 1 #[]) "first gauge observation"
+  -- The newer writer acquires the mutex while the older clock read is pending.
+  clock.set do
+    clock.set (pure 300)
+    check (← gauge.record 2 #[("route", "newer")]) "intervening gauge observation"
+    return 200
+  check (← gauge.record 3 #[("route", "older")]) "out-of-order gauge observation"
+  let #[point] := (← firstData (← provider.collect)).points
+    | throw (IO.userError "missing overflow gauge")
+  check (Aggregation.isOverflow point && point.timeUnixNano == 300 && point.value == 2)
+    "stale writer changed the overflow gauge"
+  check (← gauge.record 4 #[]) "equal-time gauge observation"
+  let #[latest] := (← firstData (← provider.shutdown)).points
+    | throw (IO.userError "missing final gauge")
+  check (latest.timeUnixNano == 300 && latest.value == 4) "last writer lost a timestamp tie"
+
 private def collectionFence : IO Unit := do
   let clock ← IO.mkRef (pure 100 : IO UInt64)
   let provider ← Provider.create {} do (← clock.get)
@@ -229,6 +249,7 @@ def main : IO Unit := do
   ordinaryAfterOverflow
   arithmeticRejection
   collectionTimes
+  gaugeWriteOrder
   collectionFence
   reentrantCollection
   overlappingCollections

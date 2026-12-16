@@ -49,6 +49,9 @@ def encode (snapshot : Snapshot) : String := Id.run do
       | .counter => "counter" | .gauge => "gauge" | .histogram => "histogram"
     output := output ++ "# TYPE " ++ name ++ " " ++ kind ++ "\n"
     for point in data.points do
+      -- A caller can construct a snapshot directly. Dropping just an invalid
+      -- label would silently change the series identity.
+      unless point.labels.all (fun (key, value) => validLabel key value) do continue
       match data.descriptor.kind with
       | .counter | .gauge => output := output ++ sample name point.labels (numberText point.value)
       | .histogram =>

@@ -10,24 +10,46 @@ abbrev Result := OpenTelemetry.Export.Otlp.Signals.ExportResult
 abbrev Decoder := ByteArray → Except String Result
 abbrev Outcome := OpenTelemetry.SDK.Trace.ExportOutcome
 
-structure Client where
-  invoke : _root_.Grpc.MethodName → Decoder → _root_.Grpc.RpcDeadline →
-    _root_.Grpc.Cancellation → ByteArray → IO (Except _root_.Grpc.CallError Result)
-
-/-- This view borrows a managed channel; the application retains its close capability. -/
-def Client.ofManagedChannel (channel : _root_.Grpc.ManagedChannel _root_.Grpc.Client.Connection) : Client := {
-  invoke := fun method decode deadline cancellation bytes =>
-    _root_.Grpc.ManagedChannel.unaryWithDeadlineAndCancellation channel deadline cancellation
-      method (fun input => Except.ok input : ByteArray → Except Unit ByteArray) decode bytes
-}
-
-private def deadlineTask (timeout : Nat) (cancel disarm : _root_.Grpc.Cancellation) : IO Bool := do
+private def waitForDeadline (timeout : Nat) (disarm : _root_.Grpc.Cancellation) : IO Bool := do
   let sleeper ← (Std.Async.Sleep.mk (Std.Time.Millisecond.Offset.ofNat timeout)).block
-  let expired ← (Std.Async.Selectable.one #[
+  (Std.Async.Selectable.one #[
     .case disarm.selector fun _ => pure false,
     .case sleeper.selector fun _ => pure true
   ]).block
-  if !expired then return false
+
+structure Client where
+  invoke : _root_.Grpc.MethodName → Decoder → _root_.Grpc.RpcDeadline →
+    _root_.Grpc.Cancellation → ByteArray → IO (Except _root_.Grpc.CallError Result)
+  /-- True on expiry, false on disarm. Injectable for deterministic timer failures. -/
+  waitForDeadline : Nat → _root_.Grpc.Cancellation → IO Bool := Signals.waitForDeadline
+
+private def managedClient (channel : _root_.Grpc.ManagedChannel _root_.Grpc.Client.Connection)
+    (afterDecode : _root_.Grpc.Cancellation → IO Unit) : Client := {
+  invoke := fun method decode deadline cancellation bytes => do
+    let acknowledged ← IO.mkRef none
+    let result ← Retry.unaryWithAcknowledgement channel deadline cancellation method decode bytes
+      fun response => do
+        acknowledged.set (some response)
+        afterDecode cancellation
+    -- A local cancellation can win the channel's finalization race even
+    -- after partial success. Only a call without an answer may time out.
+    match result with
+    | .error .localDeadlineExceeded | .error .ownerCancelled =>
+        if let some response ← acknowledged.get then return .ok response
+        return result
+    | _ => return result
+}
+
+/-- This view borrows a managed channel; the application retains its close capability. -/
+def Client.ofManagedChannel (channel : _root_.Grpc.ManagedChannel _root_.Grpc.Client.Connection) : Client :=
+  managedClient channel (fun _ => pure ())
+
+/-- Pause a real managed call between successful decoding and budget finalization. -/
+def TestSupport.afterDecode := managedClient
+
+private def Client.deadlineTask (client : Client) (timeout : Nat)
+    (cancel disarm : _root_.Grpc.Cancellation) : IO Bool := do
+  unless ← client.waitForDeadline timeout disarm do return false
   -- Grpc.Cancellation.cancel discards the atomic winner flag. Use the same
   -- operation and keep that flag so an owner cancellation cannot be relabeled.
   cancel.casesOn fun token _ => _root_.Http2.CancellationToken.cancel token
@@ -40,14 +62,13 @@ def Client.send (client : Client) (method : _root_.Grpc.MethodName) (decode : De
     | return .error .localDeadlineExceeded
   let cancel ← _root_.Grpc.Cancellation.create
   let disarm ← _root_.Grpc.Cancellation.create
-  let timer ← IO.asTask (deadlineTask timeoutMilliseconds cancel disarm) .dedicated
+  let timer ← IO.asTask (client.deadlineTask timeoutMilliseconds cancel disarm) .dedicated
   let result ← try client.invoke method decode deadline cancel bytes
     catch _ => pure (.error .actionFailed)
   disarm.cancel
   -- Only cancellation issued by this timer represents a retryable timeout.
   -- Keep explicit owner cancellation and completed RPC results intact.
   match ← IO.wait timer, result with
-  | .error _, _ => return .error .actionFailed
   | .ok true, .error .ownerCancelled => return .error .localDeadlineExceeded
   | _, _ => return result
 

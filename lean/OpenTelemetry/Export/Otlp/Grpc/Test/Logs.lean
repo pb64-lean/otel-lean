@@ -199,6 +199,11 @@ private def testExactCancellationAndDisarm : IO Unit := do
   expectEq (← TestSupport.send partialClient (ByteArray.mk #[3]) 50).outcome
     (ExportOutcome.partialSuccess 0)
     "present empty partial-success envelope was collapsed"
+  let failedTimer := fun (_ : Nat) (_ disarm : Cancellation) => do
+    disarm.wait
+    fail "injected timer failure"
+  expectEq (← TestSupport.sendWithTimer failedTimer partialClient .empty 50).outcome
+    (ExportOutcome.partialSuccess 0) "timer failure replaced partial success"
 
 private def testRetryScheduling : IO Unit := do
   for code in #[_root_.Grpc.Code.resourceExhausted, .unavailable] do
@@ -218,7 +223,7 @@ private def testRetryScheduling : IO Unit := do
             partialSuccessPresent := false, rejectedLogRecords := 0, errorMessagePresent := false }
       }
       let scheduler := { BatchProcessor.Scheduler.production with
-        monotonicMilliseconds := now.get
+        monotonicNanoseconds := do return (← now.get) * 1_000_000
         chooseRetryDelay := fun window => pure window.lowerInclusiveMilliseconds
         sleepMilliseconds := fun ms => do
           waits.modify (·.push ms)
@@ -237,6 +242,45 @@ private def testRetryScheduling : IO Unit := do
         expectEq (← waits.get) #[5_001] "log retry shortened the server delay"
         expectEq (← attempts.get) #[(0, 10), (5_001, 5)] "log retry reset its budget"
         expectEq state.acknowledged 1 "delayed log retry was not acknowledged"
+
+private def testThrottleAcrossBatches : IO Unit := do
+  let now ← IO.mkRef 0
+  let attempts ← IO.mkRef (#[] : Array (Nat × Nat))
+  let details ← retryDetails (code := 14) (seconds := 30) (nanos := 0)
+  let client := Client.ofTrustedInvoker {
+    invoke := fun _ deadline _ _ => do
+      let start ← now.get
+      attempts.modify (·.push (start, deadline.seconds))
+      if (← attempts.get).size ≤ 2 then
+        return .error (.rpc (.error .unavailable "busy") (some details))
+      return .ok {
+        partialSuccessPresent := false, rejectedLogRecords := 0, errorMessagePresent := false }
+  }
+  let scheduler := { BatchProcessor.Scheduler.production with
+    monotonicNanoseconds := do return (← now.get) * 1_000_000
+    chooseRetryDelay := fun window => pure window.lowerInclusiveMilliseconds
+    sleepMilliseconds := fun ms => now.modify (· + ms) }
+  let processor ← BatchProcessor.TestSupport.createManual ⟨fun _ => .ok ⟨#[1]⟩⟩
+    { send := TestSupport.send client, close := pure (.ok ()) } scheduler
+  for _ in [:1025] do
+    let .accepted _ ← BatchProcessor.emitApplication processor {}
+      | fail "throttle fixture rejected a record"
+  let .ok ticket ← BatchProcessor.TestSupport.requestFlush processor
+    | fail "throttle flush request failed"
+  for time in #[0, 30_000] do
+    expect (← BatchProcessor.TestSupport.pumpScheduledOne processor) "eligible full batch stayed queued"
+    expect (!(← BatchProcessor.TestSupport.pumpOne processor)) "forced batch bypassed throttling"
+    now.set (time + 29_999)
+    expect (!(← BatchProcessor.TestSupport.pumpScheduledOne processor)) "collector delay shortened"
+    expect (!(← BatchProcessor.TestSupport.flushComplete processor ticket)) "queued tail cleared early"
+    now.set (time + 30_000)
+  expect (← BatchProcessor.TestSupport.pumpScheduledOne processor) "eligible tail stayed queued"
+  expectEq (← attempts.get) #[(0, 10), (30_000, 10), (60_000, 10)] "collector throttle across batches"
+  let state ← BatchProcessor.snapshot processor
+  expectEq state.unknown 1024 "throttled batch accounting"
+  expectEq state.acknowledged 1 "tail acknowledgement"
+  expect (← BatchProcessor.TestSupport.flushComplete processor ticket) "throttled prefix did not clear"
+  let .ok () ← BatchProcessor.close processor | fail "throttle close failed"
 
 private def testBoundedManagedChannelClose : IO Unit := do
   let configuration ← fixtureChannelConfiguration
@@ -424,6 +468,7 @@ def run : IO Unit := do
   testTrustedClient
   testExactCancellationAndDisarm
   testRetryScheduling
+  testThrottleAcrossBatches
   testBoundedManagedChannelClose
 
 end OpenTelemetry.Export.Otlp.Grpc.Test.Logs

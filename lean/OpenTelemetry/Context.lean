@@ -88,21 +88,22 @@ def sampled (ctx : SpanContext) : Bool := ctx.traceFlags &&& 1 != 0
 
 def traceparent (ctx : SpanContext) : String :=
   "00-" ++ Propagation.hex ctx.traceId ++ "-" ++ Propagation.hex ctx.spanId ++
-    "-" ++ Propagation.hex ⟨#[ctx.traceFlags]⟩
+    (if ctx.sampled then "-01" else "-00")
 
 /-- Parse v00 strictly; accept the known prefix of future versions. -/
 def parse? (parent : String) (state : String := "") : Option SpanContext := do
-  let parts := parent.splitOn "-"
-  let version :: trace :: span :: flags :: rest := parts | none
+  let [version, trace, span, flags] := (parent.take 55).toString.splitOn "-" | none
+  -- Only the separator after the flags is defined for future extensions.
+  let suffix := parent.drop 55
+  guard (suffix.isEmpty || (version != "00" && suffix.startsWith "-"))
   let v ← Propagation.unhex version
-  if v.size != 1 || version == "ff" || (version == "00" && !rest.isEmpty) ||
-      (rest.any String.isEmpty) || flags.length != 2 then none else do
-    let traceId ← Propagation.unhex trace
-    let spanId ← Propagation.unhex span
-    let flagBytes ← Propagation.unhex flags
-    -- Invalid tracestate never invalidates a valid traceparent.
-    create? traceId spanId (flagBytes[0]!)
-      ((Propagation.traceState? state).getD "") true
+  guard (v.size == 1 && version != "ff" && flags.length == 2)
+  let traceId ← Propagation.unhex trace
+  let spanId ← Propagation.unhex span
+  let flagBytes ← Propagation.unhex flags
+  -- Invalid tracestate never invalidates a valid traceparent.
+  create? traceId spanId (flagBytes[0]!)
+    ((Propagation.traceState? state).getD "") true
 
 end SpanContext
 

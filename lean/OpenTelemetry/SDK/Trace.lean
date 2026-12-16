@@ -42,6 +42,8 @@ structure Runtime where
   randomBytes : Nat → IO ByteArray := fun n => IO.getRandomBytes n.toUSize
   monotonicNanoseconds : IO Nat := IO.monoNanosNow
   sleepMilliseconds : Nat → IO Unit := fun ms => IO.sleep ms.toUInt32
+  /-- Observe a concurrent finisher joining the current attempt outside the span lock. -/
+  beforeFinishWait : BaseIO Unit := pure ()
 
 def Runtime.system : Runtime := {
   nowUnixNano := do
@@ -198,9 +200,43 @@ call shutdown again to retry retained data. Exporter/channel ownership is extern
 def Provider.shutdown (provider : Provider) : IO (Except String Unit) :=
   provider.runFlush (close := true)
 
-private structure ActiveSpan where
-  data : SpanData
-  ended : Bool := false
+private inductive SpanState where
+  | recording (data : SpanData)
+  | finishing (done : IO.Promise Unit)
+  | finished
+
+private inductive FinishAction where
+  | submit (data : SpanData) (done : IO.Promise Unit)
+  | wait (done : IO.Promise Unit)
+  | completed
+
+private def Provider.finishSpan (provider : Provider) (state : Std.Mutex SpanState) : IO Unit := do
+  repeat
+    let action ← state.atomically do
+      match ← get with
+      | .finished => return FinishAction.completed
+      | .finishing done => return FinishAction.wait done
+      | .recording data =>
+        let done ← IO.Promise.new
+        set (SpanState.finishing done)
+        return FinishAction.submit data done
+    match action with
+    | .completed => return
+    | .wait done =>
+      provider.runtime.beforeFinishWait
+      -- Recheck under the lock. A failed clock reopens the span for one waiter.
+      discard <| IO.wait done.result?
+    | .submit data done =>
+      try
+        let time ← provider.runtime.nowUnixNano
+        provider.submit { data with endTimeUnixNano := max time data.startTimeUnixNano }
+        state.atomically do set SpanState.finished
+      catch error =>
+        state.atomically do set (SpanState.recording data)
+        throw error
+      finally
+        done.resolve ()
+      return
 
 private def incrementDropped (count : UInt32) : UInt32 :=
   UInt32.ofNatClamp (count.toNat + 1)
@@ -263,45 +299,36 @@ def Provider.tracer (provider : Provider) (scope : Logs.InstrumentationScope := 
         { link with attributes, droppedAttributes },
       droppedLinks := UInt32.ofNatClamp (options.links.size - provider.config.maxLinks)
     }
-    let state ← Std.Mutex.new ({ data := initial } : ActiveSpan)
+    let state ← Std.Mutex.new (SpanState.recording initial)
+    let isRecording : IO Bool := state.atomically do return recording && ((← get) matches .recording _)
     return {
       context := options.parent.withSpan context
-      isRecording := recording
+      isRecording
       setAttribute := fun entry => if !recording then pure () else state.atomically do
-        let active ← get
-        if !active.ended then
+        if let .recording data ← get then
           let (attributes, droppedAttributes) :=
-            put (active.data.attributes, active.data.droppedAttributes) entry
-          set { active with data := { active.data with attributes, droppedAttributes } }
+            put (data.attributes, data.droppedAttributes) entry
+          set (SpanState.recording { data with attributes, droppedAttributes })
       addEvent := fun name attributes => do
-        if !recording then return
+        unless ← isRecording do return
         let time ← provider.runtime.nowUnixNano
         state.atomically do
-          let active ← get
-          if !active.ended then
-            if active.data.events.size < provider.config.maxEvents then
+          if let .recording data ← get then
+            if data.events.size < provider.config.maxEvents then
               let (attributes, droppedAttributes) := attributes.foldl put (#[], 0)
               let event : Event := {
                 name
                 timeUnixNano := time
                 attributes
                 droppedAttributes }
-              set { active with data.events := active.data.events.push event }
-            else set { active with data.droppedEvents := incrementDropped active.data.droppedEvents }
+              set (SpanState.recording { data with events := data.events.push event })
+            else set (SpanState.recording { data with droppedEvents := incrementDropped data.droppedEvents })
       setStatus := fun status => if !recording then pure () else state.atomically do
-        let active ← get
+        let .recording data ← get | return
         -- OK has precedence over ERROR; UNSET must never clear a recorded status.
-        if !active.ended && active.data.status != .ok && status != .unset then
-          set { active with data.status := status }
-      finish := do
-        if !recording then return
-        let time ← provider.runtime.nowUnixNano
-        let ended ← state.atomically do
-          let active ← get
-          if active.ended then return none
-          set { active with ended := true }
-          return some { active.data with endTimeUnixNano := max time active.data.startTimeUnixNano }
-        if let some data := ended then provider.submit data
+        if data.status != .ok && status != .unset then
+          set (SpanState.recording { data with status })
+      finish := if recording then provider.finishSpan state else pure ()
     }
   }
 

@@ -17,12 +17,15 @@ private def attributes (entries : Array Attribute) : Except String Unit :=
   Logs.validateAttributes .resource entries |>.mapError (fun _ => "invalid OTLP attributes")
 
 private def protoSpan (span : Trace.SpanData) : Except String ProtoSpan := do
+  if span.name.isEmpty then throw "empty span name"
   attributes span.attributes
   attributes span.scope.attributes
   if span.endTimeUnixNano < span.startTimeUnixNano then throw "invalid span interval"
   if span.parentSpanId.size != 0 && (span.parentSpanId.size != 8 || span.parentSpanId.data.all (· == 0)) then
     throw "invalid parent span ID"
-  for event in span.events do attributes event.attributes
+  for event in span.events do
+    if event.name.isEmpty then throw "empty span event name"
+    attributes event.attributes
   for link in span.links do attributes link.attributes
   return {
     trace_id := span.context.traceId

@@ -25,6 +25,27 @@ private def wireHistogram (snapshot : Metrics.Snapshot) :
   let some point := histogram.data_points[0]? | throw (IO.userError "histogram point wire")
   return point
 
+private def gaugeTests : IO Unit := do
+  let clock ← IO.mkRef (100 : UInt64)
+  let provider ← SDK.Metrics.Provider.create {} clock.get
+  let gauge ← provider.meter.gauge "active"
+  for (time, value) in #[(100, 1), (300, 2), (200, 3)] do
+    clock.set time
+    check (← gauge.record value #[]) "gauge observation"
+  clock.set 400
+  let .ok bytes := encodeMetrics (← provider.collect) | throw (IO.userError "gauge encoding")
+  let .ok request := _root_.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest.decode bytes
+    | throw (IO.userError "gauge decoding")
+  let some (.gauge data) := (do
+      let resource ← request.resource_metrics[0]?
+      let scope ← resource.scope_metrics[0]?
+      let metric ← scope.metrics[0]?
+      metric.data)
+    | throw (IO.userError "missing gauge")
+  let #[point] := data.data_points | throw (IO.userError "expected one gauge point")
+  let some (.as_double value) := point.value | throw (IO.userError "missing gauge value")
+  check (point.time_unix_nano == 300 && value == 2) "gauge timestamp and value came from different samples"
+
 private def histogramTests : IO Unit := do
   let empty : Metrics.Point := {
     startTimeUnixNano := 100, timeUnixNano := 200, bucketCounts := #[0, 0] }
@@ -105,6 +126,9 @@ def main : IO Unit := do
   check (status.map (·.code) == some .STATUS_CODE_ERROR) "span status wire"
   check (status.map (·.message) == some "failed") "span status message wire"
   check (!(encodeTraces {} #[{ span with endTimeUnixNano := 0 }]).isOk) "invalid interval rejected"
+  check (!(encodeTraces {} #[span, { span with name := "" }]).isOk) "empty span name accepted"
+  let events := span.events.push { name := "", timeUnixNano := 175 }
+  check (!(encodeTraces {} #[{ span with events }]).isOk) "empty event name accepted"
   check (!(encodeTraces {} #[{ span with attributes := #[.string "a" "x", .string "a" "y"] }]).isOk) "duplicate keys rejected"
   let snapshot : Metrics.Snapshot := { metrics := #[{
     descriptor := { name := "duration", kind := .histogram, boundaries := #[1, 2] }
@@ -120,6 +144,7 @@ def main : IO Unit := do
   check (point.explicit_bounds == #[1, 2] && point.bucket_counts == #[1, 1, 1])
     "histogram buckets wire"
   histogramTests
+  gaugeTests
   check ((decodeTraceResponse .empty).toOption == some {}) "empty success response"
   let .ok partialBytes := _root_.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse.encode {
       partial_success := some { rejected_spans := 2, error_message := "collector detail" } }

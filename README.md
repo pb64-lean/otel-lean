@@ -48,11 +48,20 @@ states. Its theorems are checked by an exact Bazel assurance target.
 The batching policy accepts up to 2,048 pending records, exports batches
 of at most 512, and makes at most five attempts against one ten-second
 batch-wide deadline. Local backoff uses 20% jitter around 1,000, 1,500, 2,250,
-and 3,375 milliseconds. A valid OTLP/gRPC `RetryInfo` delay sets a minimum
-wait. If the delay leaves no time for another attempt, the processor settles
-the batch as outcome unknown. A partial-success response settles the whole immutable
-request without replay. Transport ambiguity is therefore explicitly
-at-least-once and may produce duplicates.
+and 3,375 milliseconds. A valid OTLP/gRPC `RetryInfo` delay sets the earliest
+send time for both retries and later batches. The processor tracks that time
+in monotonic nanoseconds and rounds only the remaining wait up to whole
+milliseconds. If the delay leaves no time for another attempt, the processor
+settles the current batch as outcome unknown.
+Later batches stay queued until that time, even during a force flush.
+A partial-success response settles the whole immutable request without replay.
+Delivery after an ambiguous transport failure is at-least-once and may
+produce duplicates.
+
+If a worker fails, `forceFlush` returns `.workerStopped` for any cutoff still
+outstanding at failure. During shutdown the worker can wait up to 30 seconds
+per collector delay. A longer remaining delay fails the drain. Cleanup counts
+the unsent records as unknown and close reports `.workerFailed`.
 
 Concurrent calls to `BatchProcessor.close` join the same cleanup attempt.
 After `.backendClosePending`, call `close` again to resume the same channel

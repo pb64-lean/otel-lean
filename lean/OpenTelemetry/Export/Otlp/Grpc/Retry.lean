@@ -1,7 +1,8 @@
 module
 
 public import OpenTelemetry.SDK.Logs.Batch
-public import Grpc.Status
+public import Grpc.ManagedChannel
+import all Grpc.ManagedChannel
 import Google.Rpc.status
 import Google.Rpc.error_details
 
@@ -83,7 +84,7 @@ private def classifyDetails (code : _root_.Grpc.Code) (bytes : ByteArray) :
   let mut result : Classification := { code := statusCode code }
   for detail in status.details do
     if detail.type_url.endsWith "/google.rpc.RetryInfo" then
-      let info ← decodeRetryInfo detail.value
+      let some info := decodeRetryInfo detail.value | continue
       if code == .resourceExhausted then
         result := { result with code := .resourceExhaustedWithRetryInfo }
       if let some delay := info.retry_delay then
@@ -99,5 +100,22 @@ def classify (code : _root_.Grpc.Code) (details : Option ByteArray) : Classifica
   | .resourceExhausted | .unavailable =>
       (details.bind (classifyDetails code)).getD plain
   | _ => plain
+
+/-- The pinned channel's public unary call finalizes its budget *after*
+decoding and can report a local timeout in place of a response. Use the
+same two operations as `unaryWithDeadlineAndCancellation` so OTLP can
+record the acknowledgement before that decision. The channel still owns
+admission, the absolute budget, monitor join and lease release. -/
+def unaryWithAcknowledgement
+    (channel : _root_.Grpc.ManagedChannel _root_.Grpc.Client.Connection)
+    (deadline : _root_.Grpc.RpcDeadline) (cancellation : _root_.Grpc.Cancellation)
+    (method : _root_.Grpc.MethodName) (decode : ByteArray → Except String Response)
+    (bytes : ByteArray) (acknowledge : Response → IO Unit) :
+    IO (Except _root_.Grpc.CallError Response) :=
+  channel.withInvocationDeadline deadline (some cancellation) fun generation budget => do
+    let result ← _root_.Grpc.ManagedChannel.unaryWithBudget generation budget deadline
+      method (fun input => Except.ok input : ByteArray → Except Unit ByteArray) decode bytes
+    if let .ok response := result then acknowledge response
+    return result
 
 end OpenTelemetry.Export.Otlp.Grpc.Retry

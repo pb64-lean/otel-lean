@@ -50,7 +50,8 @@ structure StartOptions where
 /-- End is idempotent; the handle carries context even for non-recording spans. -/
 structure Span where
   context : Context
-  isRecording : Bool
+  /-- Read the current recording state. Finished spans never record. -/
+  isRecording : IO Bool
   setAttribute : Attribute → IO Unit
   addEvent : String → Array Attribute → IO Unit
   setStatus : Status → IO Unit

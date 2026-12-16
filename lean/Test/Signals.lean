@@ -36,6 +36,16 @@ private def contextTests : IO Unit := do
     check (Context.extract #[("traceparent", invalid)] context == context)
       "malformed traceparent cleared base context"
   check ((SpanContext.parse? (parent.replace "00-" "01-" ++ "-future")).isSome) "future version prefix"
+  let future := "01-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-81"
+  for suffix in #["", "-extra--more", "-"] do
+    let extracted := Context.extract #[("traceparent", future ++ suffix)]
+    check (extracted.inject == #[("traceparent", parent)]) "future traceparent downgrade"
+  check ((SpanContext.parse? (future ++ "extra")).isNone) "missing future extension separator"
+  check ((SpanContext.parse? (future.replace "01-" "ff-" ++ "-extra--more")).isNone)
+    "reserved version with suffix"
+  let some unsampled := SpanContext.create? span.traceId span.spanId 0x80
+    | throw (IO.userError "context creation failed")
+  check (unsampled.traceparent == parent.replace "-01" "-00") "reserved trace flags leaked"
   for invalid in #["vendor=a,vendor=b", "Upper=a", "a=", "a=x=y", "a=bad\nvalue", "a=x\r\n", "\na=x"] do
     check ((Propagation.traceState? invalid).isNone) "invalid tracestate accepted"
     check ((SpanContext.parse? parent invalid).map (·.traceState) == some "") "invalid state must not destroy valid parent"
@@ -101,10 +111,78 @@ private def traceTests : IO Unit := do
     context := remote, attributes := data.attributes, droppedAttributes := 5
   }) "link replacement and prior drop count"
   check (data.links[1]?.map (·.droppedAttributes) == some maxDrops) "link drop count wrapped"
-  check (!(← tracer.start "closed" {}).isRecording) "closed provider does not record"
+  let closed ← tracer.start "closed" {}
+  check (!(← closed.isRecording)) "closed provider does not record"
   check ((← provider.shutdown).isOk) "shutdown idempotence"
   check ((SDK.Trace.Sampler.parentBased .alwaysOff).sample (some remote) remote.traceId) "parent sampler"
   check (!(SDK.Trace.Sampler.ratio 0).sample none remote.traceId) "zero ratio"
+
+private def finishTests : IO Unit := do
+  let calls ← IO.mkRef 0
+  let provider ← SDK.Trace.Provider.create {} {
+    nowUnixNano := do
+      calls.modify (· + 1)
+      if (← calls.get) > 2 then throw (IO.userError "clock used after finish")
+      return 100
+    randomBytes := fun n => pure ⟨Array.replicate n 1⟩
+  } { exportBatch := fun _ _ => pure .success }
+  let span ← provider.tracer.start "finish" {}
+  check (← span.isRecording) "live sampled span was not recording"
+  span.finish
+  check (!(← span.isRecording)) "finished span still recording"
+  span.finish
+  span.addEvent "late" #[]
+  check ((← calls.get) == 2 && (← provider.statistics).accepted == 1)
+    "finished span read the clock or submitted twice"
+  check (← provider.shutdown |>.map Except.isOk) "finished span did not drain"
+
+private def overlappingFinishTests : IO Unit := do
+  for failFirst in #[true, false] do
+    let entered ← IO.Promise.new
+    let release ← IO.Promise.new
+    let joined ← IO.Promise.new
+    let calls ← Std.Mutex.new 0
+    let exported ← IO.mkRef (#[] : Array Trace.SpanData)
+    let provider ← SDK.Trace.Provider.create {} {
+      randomBytes := fun n => pure ⟨Array.replicate n 1⟩
+      beforeFinishWait := joined.resolve true
+      nowUnixNano := do
+        let call ← calls.atomically do
+          modify (· + 1)
+          get
+        if call == 2 then
+          entered.resolve ()
+          IO.wait release.result!
+          if failFirst then throw (IO.userError "first end clock failed")
+        return call.toUInt64
+    } {
+      exportBatch := fun _ spans => do
+        exported.modify (· ++ spans)
+        return .success
+    }
+    let span ← provider.tracer.start "overlap" {}
+    let first ← IO.asTask span.finish .dedicated
+    IO.wait entered.result!
+    let second ← IO.asTask (do
+      try span.finish
+      finally joined.resolve false) .dedicated
+    -- The second caller has either observed the pending attempt or returned
+    -- prematurely. Only now let the first clock finish.
+    let waited ← IO.wait joined.result!
+    release.resolve ()
+    let firstResult ← IO.wait first
+    let secondResult ← IO.wait second
+    check (waited && firstResult.isOk == !failFirst && secondResult.isOk)
+      "overlapping finishers did not coordinate the first attempt"
+    check (!(← span.isRecording) && (← provider.statistics).accepted == 1)
+      "overlapping finish left the span recording or failed to submit exactly once"
+    span.finish
+    let expected := if failFirst then 3 else 2
+    check ((← calls.atomically get) == expected) "unexpected end clock read"
+    check (← provider.shutdown |>.map Except.isOk) "overlapping finish did not drain"
+    let spans ← exported.get
+    check (spans.size == 1 && spans[0]?.map (·.endTimeUnixNano) == some expected.toUInt64)
+      "overlapping finish exported the wrong attempt"
 
 private def traceClockTests : IO Unit := do
   let clock ← IO.mkRef (pure 0 : IO Nat)
@@ -163,6 +241,24 @@ private def retryClockFailure : IO Unit := do
   clock.set (pure 2_000_000)
   check ((← provider.shutdown).isOk && (← calls.get) == 2) "clock recovery restarted retry hint"
 
+private def labelIdentityTests : IO Unit := do
+  let provider ← SDK.Metrics.Provider.create {} (pure 100)
+  let requests ← provider.meter.counter "requests"
+  check (← requests.record 1 #[]) "unlabelled series"
+  let invalid : Metrics.Labels := #[("route", ""), ("__name__", "other"), ("__private", "x"), ("", "x")]
+  for label in invalid do
+    check (!(← requests.record 2 #[label])) "invalid label admitted"
+  check ((← provider.rejected) == invalid.size) "label rejection accounting"
+  check (← requests.record 3 #[("_route", "ok")]) "single underscore label rejected"
+  let expected := "# TYPE requests counter\nrequests 1\nrequests{_route=\"ok\"} 3\n"
+  let snapshot ← provider.collect
+  check (Export.Prometheus.encode snapshot == expected) "conflicting Prometheus series"
+  let some data := snapshot.metrics[0]? | throw (IO.userError "missing counter")
+  let extra : Array Metrics.Point := invalid.map fun label =>
+    { labels := #[label], startTimeUnixNano := 100, timeUnixNano := 100, value := 4 }
+  let direct : Metrics.Snapshot := { metrics := #[{ data with points := data.points ++ extra }] }
+  check (Export.Prometheus.encode direct == expected) "invalid caller-supplied series escaped"
+
 private def metricTests : IO Unit := do
   let provider ← SDK.Metrics.Provider.create { maxSeries := 3 } (pure 100)
   let meter := provider.meter { name := "test" }
@@ -211,7 +307,10 @@ private def metricTests : IO Unit := do
 def main : IO Unit := do
   contextTests
   traceTests
+  finishTests
+  overlappingFinishTests
   traceClockTests
   retryClockFailure
+  labelIdentityTests
   metricTests
   IO.println "OpenTelemetry context, trace, and metrics tests passed"

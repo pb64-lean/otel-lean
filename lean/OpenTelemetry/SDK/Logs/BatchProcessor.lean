@@ -50,7 +50,8 @@ theorem worker_wake_is_one_second :
 structure Encoder where
   encode : List LogEvent → Except Unit ByteArray
 
-/-- Timing hints affect scheduling only after the kernel authorizes a retry. -/
+/-- The collector's delay applies to all subsequent sends on this backend.
+Only the kernel can authorize retrying the current batch. -/
 structure SendResult where
   outcome : ExportOutcome
   retryDelayNs? : Option Nat := none
@@ -68,7 +69,7 @@ structure Backend where
 
 /-- Clock, delay, jitter, and deterministic allocation-failure seams. -/
 structure Scheduler where
-  monotonicMilliseconds : IO Nat
+  monotonicNanoseconds : IO Nat
   sleepMilliseconds : Nat → IO Unit
   /-- `true` means the timer expired; `false` means the sticky wake won. -/
   waitForWake : Std.CancellationToken → Nat → IO Bool
@@ -110,7 +111,7 @@ private def productionWaitForWake
   ]).block
 
 def production : Scheduler := {
-  monotonicMilliseconds := IO.monoMsNow
+  monotonicNanoseconds := IO.monoNanosNow
   sleepMilliseconds := fun milliseconds =>
     IO.sleep (UInt32.ofNat milliseconds)
   waitForWake := productionWaitForWake
@@ -121,6 +122,16 @@ end Scheduler
 
 /-! ## Exact runtime ownership -/
 
+private def nanos (milliseconds : Nat) : Nat := milliseconds * 1_000_000
+
+private def ceilMilliseconds (remainingNanos : Nat) : Nat :=
+  (remainingNanos + 999_999) / 1_000_000
+
+private inductive Throttle where
+  | untilNs (time : Nat)
+  /-- If the clock failed at receipt, start the delay when it recovers. -/
+  | afterNs (delay : Nat)
+
 private structure Shared where
   kernel : Std.Mutex State
   backend : Backend
@@ -129,11 +140,13 @@ private structure Shared where
   /-- Sticky batching/flush/close wake generation. -/
   wake : IO.Ref Std.CancellationToken
   /-- Open time of the pending partial-batch scheduling window. -/
-  batchOpenedAt : IO.Ref (Option Nat)
+  batchOpenedAtNs : IO.Ref (Option Nat)
   /-- Greatest admitted cutoff whose uncleared prefix must bypass batching. -/
   forceCutoff : IO.Ref (Option Nat)
-  /-- Sticky evidence that the worker terminated abnormally. -/
-  workerFailed : IO.Ref Bool
+  /-- Worker-owned lower bound on the next send, independent of batch identity. -/
+  throttle : IO.Ref Throttle
+  /-- Prefix cleared before the worker failed and emergency settlement began. -/
+  clearedBeforeFailure : IO.Ref (Option Nat)
 
 private abbrev WorkerTask := Task (Except IO.Error Unit)
 
@@ -213,10 +226,11 @@ private structure EncodingSnapshot where
   /-- Every successful prefix removal advances this monotone allocator. -/
   requestGeneration : Nat
   recordCount : Nat
-  observedAt : Nat
+  observedAtNs : Nat
 
 private inductive Work where
   | wait (wake : Std.CancellationToken) (remainingMilliseconds : Nat)
+  | drainWait (remainingMilliseconds : Nat)
   | encode (batch : EncodingSnapshot)
   | progress
   | dispatch (value : Dispatch)
@@ -235,8 +249,8 @@ private def beginDrainingWithFailure
     let state ← get
     let transition := step state .beginClose
     set transition.state
-    if workerFailed then
-      shared.workerFailed.set true
+    if workerFailed && (← shared.clearedBeforeFailure.get).isNone then
+      shared.clearedBeforeFailure.set (some state.clearedCount)
     extendForceCutoff shared transition.state.admittedCount
     discard <| OpenTelemetry.Internal.CancellationToken.cancel
       (← shared.wake.get)
@@ -247,13 +261,20 @@ private def beginDraining (shared : Shared) : IO Unit :=
 private def beginFailedDraining (shared : Shared) : IO Unit :=
   beginDrainingWithFailure shared true
 
+private def earliestSendNs (shared : Shared) (now : Nat) : IO Nat := do
+  match ← shared.throttle.get with
+  | .untilNs time => return time
+  | .afterNs delay =>
+      shared.throttle.set (.untilNs (now + delay))
+      return now + delay
+
 /-- Sample the injected clock outside the queue lock, only for pending work. -/
 private def nextWork (shared : Shared) : IO Work := do
   let needsClock ← shared.kernel.atomically do
     let state ← get
     pure (state.inFlight?.isNone && state.pendingCount != 0)
   let now? ← if needsClock then
-    some <$> shared.scheduler.monotonicMilliseconds
+    some <$> shared.scheduler.monotonicNanoseconds
   else
     pure none
   shared.kernel.atomically do
@@ -269,7 +290,7 @@ private def nextWork (shared : Shared) : IO Work := do
     | none =>
         let pendingCount := state.pendingCount
         if pendingCount == 0 then
-          shared.batchOpenedAt.set none
+          shared.batchOpenedAtNs.set none
           match state.phase with
           | .open =>
               pure (.wait (← shared.wake.get) workerWakeMilliseconds)
@@ -291,26 +312,25 @@ private def nextWork (shared : Shared) : IO Work := do
             maximumBatchSize ≤ pendingCount || forcePartial
           -- A first admission racing the probe needs a fresh clock sample.
           let some now := now? | pure .progress
-          let due ← if immediate then
-            pure true
-          else
-            match ← shared.batchOpenedAt.get with
-            | none =>
-                shared.batchOpenedAt.set (some now)
-                pure false
-            | some openedAt =>
-                pure (decide (workerWakeMilliseconds ≤ now - openedAt))
-          if !due then
-            let openedAt := (← shared.batchOpenedAt.get).getD now
-            pure (.wait (← shared.wake.get)
-              (workerWakeMilliseconds - (now - openedAt)))
-          else
-            pure (.encode {
-              records := state.pendingBatch
-              requestGeneration := state.nextRequest
-              recordCount := min maximumBatchSize pendingCount
-              observedAt := now
-            })
+          -- Keep the next prefix queued, even on a flush wake. Its export
+          -- budget starts only when the collector permits a new dispatch.
+          let remainingNs := (← earliestSendNs shared now) - now
+          if remainingNs > 0 then
+            let waitMs := ceilMilliseconds remainingNs
+            if state.phase == .draining then return .drainWait waitMs
+            return .wait (← shared.wake.get) (min waitMs workerWakeMilliseconds)
+          unless immediate do
+            let openedAt ← shared.batchOpenedAtNs.get
+            if openedAt.isNone then shared.batchOpenedAtNs.set (some now)
+            let due := openedAt.getD now + nanos workerWakeMilliseconds
+            if now < due then
+              return .wait (← shared.wake.get) (ceilMilliseconds (due - now))
+          pure (.encode {
+            records := state.pendingBatch
+            requestGeneration := state.nextRequest
+            recordCount := min maximumBatchSize pendingCount
+            observedAtNs := now
+          })
 
 /--
 Encode outside the admission mutex, then claim only if the authoritative prefix
@@ -341,9 +361,9 @@ private def encodeAndClaim
           set claimed.state
           shared.wake.set nextWake
           if claimed.state.pendingCount == 0 then
-            shared.batchOpenedAt.set none
+            shared.batchOpenedAtNs.set none
           else
-            shared.batchOpenedAt.set (some batch.observedAt)
+            shared.batchOpenedAtNs.set (some batch.observedAtNs)
           pure (.dispatch dispatch)
       | .error (), .send dispatch =>
           let settled := step claimed.state
@@ -351,9 +371,9 @@ private def encodeAndClaim
           set settled.state
           shared.wake.set nextWake
           if settled.state.pendingCount == 0 then
-            shared.batchOpenedAt.set none
+            shared.batchOpenedAtNs.set none
           else
-            shared.batchOpenedAt.set (some batch.observedAt)
+            shared.batchOpenedAtNs.set (some batch.observedAtNs)
           pure .progress
       | _, _ => pure .progress
 
@@ -366,9 +386,9 @@ private def deliver
     set transition.state
     pure transition.decision
 
-private def safeNow (shared : Shared) : IO (Option Nat) :=
+private def safeNowNs (shared : Shared) : IO (Option Nat) :=
   try
-    pure (some (← shared.scheduler.monotonicMilliseconds))
+    pure (some (← shared.scheduler.monotonicNanoseconds))
   catch _ =>
     pure none
 
@@ -394,21 +414,31 @@ private def retryDelay
     pure window.lowerInclusiveMilliseconds
 
 private partial def runDispatchUntilSettled
-    (shared : Shared) (dispatch : Dispatch) (absoluteDeadline : Nat)
-    (retryAt : Nat := 0) : IO Unit := do
-  let some now ← safeNow shared
+    (shared : Shared) (dispatch : Dispatch) (absoluteDeadlineNs : Nat)
+    (retryAtNs : Nat := 0) : IO Unit := do
+  let some now ← safeNowNs shared
     | discard <| deliver shared dispatch .exception
-  if now < retryAt then
+  -- The transport accepts whole milliseconds and must fit in the budget.
+  let remainingMs := (absoluteDeadlineNs - now) / 1_000_000
+  if now < retryAtNs || now < (← earliestSendNs shared now) then
     -- An early wake or a broken clock must not authorize premature replay.
     discard <| deliver shared dispatch .exception
-  else if absoluteDeadline ≤ now then
+  else if remainingMs == 0 then
     discard <| deliver shared dispatch .overallDeadlineExpired
   else
-    let result ← safeExport shared dispatch (absoluteDeadline - now)
-    let some completedAt ← safeNow shared
+    let result ← safeExport shared dispatch remainingMs
+    let completedAt? ← safeNowNs shared
+    -- Remember the hint before settlement, even on the last attempt or a
+    -- late response. Keep both the receipt instant and the delay exact.
+    let hint := result.retryDelayNs?.getD 0
+    if hint > 0 then
+      shared.throttle.set (match completedAt? with
+        | some now => .untilNs (now + hint)
+        | none => .afterNs hint)
+    let some completedAt := completedAt?
       | discard <| deliver shared dispatch .exception
     let effective :=
-      if absoluteDeadline ≤ completedAt then
+      if absoluteDeadlineNs ≤ completedAt then
         ExportOutcome.overallDeadlineExpired
       else
         result.outcome
@@ -417,12 +447,12 @@ private partial def runDispatchUntilSettled
         match retried.retryDelay with
         | none => discard <| deliver shared retried .exception
         | some window =>
-            -- Round up so even a fractional millisecond cannot shorten a hint.
-            let hint := (result.retryDelayNs?.getD 0 + 999_999) / 1_000_000
-            let delay := max hint (← retryDelay shared window)
-            let some beforeSleep ← safeNow shared
+            let backoff ← retryDelay shared window
+            let some beforeSleep ← safeNowNs shared
               | discard <| deliver shared retried .exception
-            if absoluteDeadline ≤ beforeSleep + delay then
+            let retryAtNs := max (beforeSleep + nanos backoff) (completedAt + hint)
+            let delay := ceilMilliseconds (retryAtNs - beforeSleep)
+            if absoluteDeadlineNs ≤ beforeSleep + nanos delay then
               discard <| deliver shared retried .overallDeadlineExpired
             else
               let slept ← try
@@ -433,14 +463,14 @@ private partial def runDispatchUntilSettled
               if !slept then
                 discard <| deliver shared retried .exception
               else
-                runDispatchUntilSettled shared retried absoluteDeadline (beforeSleep + delay)
+                runDispatchUntilSettled shared retried absoluteDeadlineNs retryAtNs
     | _ => pure ()
 
 private def processDispatch (shared : Shared) (dispatch : Dispatch) : IO Unit := do
-  let some startedAt ← safeNow shared
+  let some startedAt ← safeNowNs shared
     | discard <| deliver shared dispatch .exception
   runDispatchUntilSettled shared dispatch
-    (startedAt + exportDeadlineMilliseconds)
+    (startedAt + nanos exportDeadlineMilliseconds)
 
 private partial def workerLoop (shared : Shared) : IO Unit := do
   match ← nextWork shared with
@@ -453,6 +483,16 @@ private partial def workerLoop (shared : Shared) : IO Unit := do
       workerLoop shared
   | .dispatch dispatch =>
       processDispatch shared dispatch
+      workerLoop shared
+  | .drainWait remaining =>
+      -- Admission is closed. No wake can authorize an earlier send, and a
+      -- peer-controlled Duration must not strand cleanup indefinitely.
+      if remaining > defaultFlushTimeoutMilliseconds then
+        throw (IO.userError "collector delay exceeds the shutdown wait budget")
+      shared.scheduler.sleepMilliseconds remaining
+      let now ← shared.scheduler.monotonicNanoseconds
+      if now < (← earliestSendNs shared now) then
+        throw (IO.userError "shutdown wait ended before the collector delay")
       workerLoop shared
   | .wait wake remaining =>
       discard <| shared.scheduler.waitForWake wake remaining
@@ -516,9 +556,10 @@ private def createUnstarted
     scheduler
     encoder
     wake := ← IO.mkRef wake
-    batchOpenedAt := ← IO.mkRef none
+    batchOpenedAtNs := ← IO.mkRef none
     forceCutoff := ← IO.mkRef none
-    workerFailed := ← IO.mkRef false
+    throttle := ← IO.mkRef (.untilNs 0)
+    clearedBeforeFailure := ← IO.mkRef none
   }
   pure (.mk shared none (← Std.Mutex.new none))
 
@@ -526,9 +567,9 @@ def emit
     (runtime : Runtime) (source : EmissionSource) (event : LogEvent) :
     IO Decision := do
   -- Capture before admission so no clock or encoding effect runs while holding
-  -- the bounded queue mutex. Production `monoMsNow` is a nonblocking read.
-  let observedAt ← try
-    pure (some (← runtime.shared.scheduler.monotonicMilliseconds))
+  -- the bounded queue mutex. Production `monoNanosNow` is a nonblocking read.
+  let observedAtNs ← try
+    pure (some (← runtime.shared.scheduler.monotonicNanoseconds))
   catch _ =>
     pure none
   runtime.shared.kernel.atomically do
@@ -538,7 +579,7 @@ def emit
     match transition.decision with
     | .accepted _ =>
         if state.pendingCount == 0 then
-          runtime.shared.batchOpenedAt.set observedAt
+          runtime.shared.batchOpenedAtNs.set observedAtNs
         if state.pendingCount == 0 ||
             maximumBatchSize ≤ transition.state.pendingCount then
           discard <| OpenTelemetry.Internal.CancellationToken.cancel
@@ -613,7 +654,7 @@ private def performClose (runtime : Runtime) : IO (Except CloseError Unit) := do
         match ← finishClosed runtime with
         | .error error => pure (.error error)
         | .ok () =>
-            if ← runtime.shared.workerFailed.get then
+            if (← runtime.shared.clearedBeforeFailure.get).isSome then
               pure (.error .workerFailed)
             else
               pure (.ok ())
@@ -754,6 +795,7 @@ deriving BEq, DecidableEq, Repr
 
 private def requestFlush (runtime : Runtime) : IO (Except FlushError FlushTicket) :=
   runtime.shared.kernel.atomically do
+    if (← runtime.shared.clearedBeforeFailure.get).isSome then return .error .workerStopped
     let state ← get
     let transition := step state .forceFlush
     set transition.state
@@ -766,11 +808,15 @@ private def requestFlush (runtime : Runtime) : IO (Except FlushError FlushTicket
     | _ => pure (.error .notAccepting)
 
 private partial def awaitFlush
-    (runtime : Runtime) (ticket : FlushTicket) (absoluteDeadline : Nat) :
+    (runtime : Runtime) (ticket : FlushTicket) (absoluteDeadlineNs : Nat) :
     IO (Except FlushError FlushReport) := do
   let observation : Except FlushError (Option FlushReport) ←
       runtime.shared.kernel.atomically do
     let state ← get
+    -- Emergency cleanup clears unattempted records. Only tickets that had
+    -- already completed before the failure can still report success.
+    if (← runtime.shared.clearedBeforeFailure.get).any (· < ticket.cutoff) then
+      return .error .workerStopped
     if OpenTelemetry.SDK.Logs.Batch.flushComplete state ticket then
       let rendered := state.renderable
       pure (.ok (some {
@@ -785,22 +831,16 @@ private partial def awaitFlush
       pure (.error .workerStopped)
     else
       pure (.ok none)
+  if let .error error := observation then return .error error
   -- Deadline wins even if completion became visible while acquiring the lock.
-  let some now ← safeNow runtime.shared | return .error .clockFailed
-  if absoluteDeadline ≤ now then return .error .timedOut
-  match observation with
-  | .error error => pure (.error error)
-  | .ok (some report) => pure (.ok report)
-  | .ok none =>
-      let slept ← try
-        runtime.shared.scheduler.sleepMilliseconds 1
-        pure true
-      catch _ =>
-        pure false
-      if slept then
-        awaitFlush runtime ticket absoluteDeadline
-      else
-        pure (.error .schedulerFailed)
+  let some now ← safeNowNs runtime.shared | return .error .clockFailed
+  if absoluteDeadlineNs ≤ now then return .error .timedOut
+  if let .ok (some report) := observation then return .ok report
+  try
+    runtime.shared.scheduler.sleepMilliseconds 1
+  catch _ =>
+    return .error .schedulerFailed
+  awaitFlush runtime ticket absoluteDeadlineNs
 
 /--
 Wait until the snapshotted prefix has been attempted and cleared. This report
@@ -813,12 +853,12 @@ def forceFlushWithTimeout
   if timeoutMilliseconds == 0 then
     pure (.error .timedOut)
   else
-    let some startedAt ← safeNow runtime.shared
+    let some startedAt ← safeNowNs runtime.shared
       | pure (.error .clockFailed)
     match ← requestFlush runtime with
     | .error error => pure (.error error)
     | .ok ticket =>
-        awaitFlush runtime ticket (startedAt + timeoutMilliseconds)
+        awaitFlush runtime ticket (startedAt + nanos timeoutMilliseconds)
 
 /-- Upstream-compatible positive default timeout: thirty seconds. -/
 def forceFlush (runtime : Runtime) : IO (Except FlushError FlushReport) :=
@@ -847,7 +887,7 @@ private def pumpSelectedOne (runtime : Runtime) : IO Bool := do
       processDispatch runtime.shared dispatch
       pure true
   | .progress => pure true
-  | .wait .. | .stopped => pure false
+  | .wait .. | .drainWait .. | .stopped => pure false
 
 /-- An opaque snapshot bound to its exact runtime for deterministic race tests. -/
 structure PreparedBatch where
@@ -889,7 +929,7 @@ def flushComplete (runtime : Runtime) (ticket : FlushTicket) : IO Bool :=
 def awaitFlushUntil
     (runtime : Runtime) (ticket : FlushTicket) (absoluteDeadline : Nat) :
     IO (Except FlushError FlushReport) :=
-  BatchProcessor.awaitFlush runtime ticket absoluteDeadline
+  BatchProcessor.awaitFlush runtime ticket (nanos absoluteDeadline)
 
 /-- Whether the runtime retains the exact detached close-task owner. -/
 def hasRetainedCloseTask (runtime : Runtime) : IO Bool :=

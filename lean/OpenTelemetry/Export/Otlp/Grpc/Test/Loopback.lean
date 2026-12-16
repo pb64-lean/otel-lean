@@ -257,18 +257,37 @@ private def requiredEnvironment (name : String) : IO String := do
     | fail s!"required test environment variable {name} is absent"
   pure value
 
+private def traceWork (client : Signals.Client) : IO Unit := do
+  let provider ← SDK.Trace.Provider.create {} { nowUnixNano := pure 100 }
+    client.traceExporter
+  let span ← provider.tracer.start "tls-trace" {}
+  span.addEvent "dedup" #[.string "tag" "old", .string "tag" "new"]
+  span.finish
+  let result ← provider.flush
+  expect (← provider.shutdown |>.map Except.isOk) "TLS trace shutdown failed"
+  expect result.isOk "TLS trace export failed"
+  expectEq (← provider.statistics) { accepted := 1, rejected := 1 }
+    "TLS trace partial success was replayed or miscounted"
+
 private def signalsWork (port : UInt16) : IO Unit := do
   let channel ← _root_.Grpc.ManagedChannel.create (← configuration port)
   try
-    let client := OpenTelemetry.Export.Otlp.Grpc.Signals.Client.ofManagedChannel channel
-    let provider ← SDK.Trace.Provider.create {} { nowUnixNano := pure 100 }
-      client.traceExporter
-    let span ← provider.tracer.start "tls-trace" {}
-    span.addEvent "dedup" #[.string "tag" "old", .string "tag" "new"]
-    span.finish
-    expect (← provider.shutdown |>.map Except.isOk) "TLS trace export failed"
-    let stats ← provider.statistics
-    expect (stats.rejected == 1 && stats.exported == 0) "TLS trace partial success was replayed or miscounted"
+    let client := Signals.Client.ofManagedChannel channel
+    traceWork client
+
+    -- Fire the export timer only after the TLS response has decoded. Hold
+    -- the managed call there until its actual owner token is cancelled.
+    let decoded ← _root_.Grpc.Cancellation.create
+    let racing := Signals.TestSupport.afterDecode channel fun cancel => do
+      decoded.cancel
+      cancel.wait
+    traceWork { racing with waitForDeadline := fun _ disarm =>
+      (Std.Async.Selectable.one #[
+        .case decoded.selector fun _ => pure true,
+        .case disarm.selector fun _ => pure false
+      ]).block }
+    expect (← decoded.isCancelled) "TLS call missed the post-decode race"
+
     let metrics ← SDK.Metrics.Provider.create {} (pure 100)
     let gauge ← metrics.meter.gauge "tls_gauge"
     let _ ← gauge.record 42 #[]
@@ -412,7 +431,7 @@ private def testTlsLoopback : IO Unit := do
       | .ok () => pure ()
       | .error error => throw error
       expectEq (← invocationCount.get) 5 "TLS log service invocations"
-      expectEq (← traceCalls.get) 1 "TLS trace service invocations"
+      expectEq (← traceCalls.get) 2 "TLS trace service invocations"
       expectEq (← metricCalls.get) 1 "TLS metric service invocations"
     finally
       _root_.Grpc.Server.shutdown server
